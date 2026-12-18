@@ -39,7 +39,7 @@ import {
 import type { SkillKitId, SkillSlot } from '../../game/skills';
 import type { CharacterClass } from '../../game/mapData';
 import { getSkillsForClassAndForm } from '../../game/skillConfig';
-import { ELF_CLASS_LOGO_URL, KNIGHT_CLASS_LOGO_URL, MAGE_CLASS_LOGO_URL, resolveAssetUrl } from '../../config/assetManifest';
+import { ASSASSIN_CLASS_LOGO_URL, ELF_CLASS_LOGO_URL, KNIGHT_CLASS_LOGO_URL, MAGE_CLASS_LOGO_URL, resolveAssetUrl } from '../../config/assetManifest';
 import { BagItemIcon, SkillIconBadge } from './BagItemIcon';
 import { BowIcon, KnightCrestIcon, OrnateModalFrame } from './OrnateModalFrame';
 import { MonsterPortrait3DIcon } from './StatusBars';
@@ -105,6 +105,24 @@ const SKILL_KIT_DETAILS: Record<
       { slot: 2, name: 'วังวนอเวจีคู่ขนาน', desc: 'เปิดวังวนพายุสายฟ้าสีม่วงเข้มดูดและฟาดศัตรูรอบตัว' },
       { slot: 3, name: 'อัสนีสวรรค์พิพากษา', desc: 'เรียกเสาอสุนีบาตจากสรวงสวรรค์ผ่าลงกลางสมรภูมิ' },
       { slot: 4, name: 'มหาพิบัติแห่งดาราจักรนิรันดร์', desc: 'ปลดปล่อยมหาพายุโนวาดาราจักรทำลายล้างรอบทิศ 360°' },
+    ],
+  },
+  normal_dagger: {
+    label: 'วิถีสังหารกริชคู่ (Dual Daggers)',
+    skills: [
+      { slot: 1, name: 'เงาแทงสังหาร', desc: 'พุ่งระยะสั้น 0.18 วิ แทงกริชสลับซ้าย-ขวา 2 จังหวะ พร้อมควันเงาเทาและประกายแดง' },
+      { slot: 2, name: 'ก้าวพริบตาโลหิต', desc: 'พุ่งตัวเร็วทะลุร่างศัตรู ทิ้งร่างเงาหลัง 2 ร่าง พร้อมเสียงคมลมตัดผ่าน' },
+      { slot: 3, name: 'เขี้ยวเงาไขว้สังหาร', desc: 'หมุนตัวกลางอากาศฟันไขว้รูปตัว X เกิดเสี้ยวแสงเงาดำขอบแดง ทำให้ศัตรูชะงัก' },
+      { slot: 4, name: 'มายาพรางสังหาร', desc: 'ถอยหลบฉากทิ้งร่างเงาหลอก 1 ร่าง แล้วพุ่งสวนแทงด้านหลังพร้อมควันดำ' },
+    ],
+  },
+  seraph_dagger: {
+    label: 'ร่างเงาหมาป่าทมิฬ (Wolf Shadow Form)',
+    skills: [
+      { slot: 1, name: 'ฉีกกระชากเงานรก', desc: 'พุ่งตะปบระยะประชิด ทิ้งรอยกรงเล็บซ้อน 3 เส้น พร้อมทำให้ศัตรูชะงักชั่วครู่' },
+      { slot: 2, name: 'ขย้ำเงาหมาป่า', desc: 'กระโจนระยะกลางทิ้งร่างเงาหมาป่า 2–3 ร่าง แล้วฟาดกรงเล็บคู่ล็อคเป้ากระแทกพื้น' },
+      { slot: 3, name: 'วังวนกรงเล็บโลหิต', desc: 'หมุนตัวฟาดกรงเล็บเกิดพายุเกลียวเลือด-เงามืด ดึงดูดศัตรูรอบข้างเข้าสู่ศูนย์กลาง' },
+      { slot: 4, name: 'เสียงคำรามเฟนเรียร์', desc: 'ปลดปล่อยคลื่นคำรามหมาป่าทมิฬพร้อมสายฟ้าแดง เพิ่มพลังโจมตีและความเร็วชั่วคราว' },
     ],
   },
 };
@@ -236,6 +254,7 @@ export const CharacterInfoModal: React.FC<CharacterInfoModalProps> = React.memo(
         sword: 'lv1',
         bow: 'lv1',
         orb: 'lv1',
+        dagger: 'lv1',
       };
       const baseNormal = computePlayerStats(playerLevel, playerExp, false, false, weaponMode, 'lv1', bareGear);
       const current = computePlayerStats(
@@ -343,7 +362,9 @@ export const CharacterInfoModal: React.FC<CharacterInfoModalProps> = React.memo(
               ? characterClass === 'elf'
               : slot === 'orb'
                 ? characterClass === 'mage'
-                : true,
+                : slot === 'dagger'
+                  ? characterClass === 'assassin'
+                  : true,
         ),
       [characterClass],
     );
@@ -385,9 +406,19 @@ export const CharacterInfoModal: React.FC<CharacterInfoModalProps> = React.memo(
                         ? MAGE_CLASS_LOGO_URL
                         : characterClass === 'elf'
                           ? ELF_CLASS_LOGO_URL
-                          : KNIGHT_CLASS_LOGO_URL
+                          : characterClass === 'assassin'
+                            ? ASSASSIN_CLASS_LOGO_URL
+                            : KNIGHT_CLASS_LOGO_URL
                     }
-                    alt={characterClass === 'mage' ? 'Mage' : characterClass === 'elf' ? 'Elf' : 'Knight'}
+                    alt={
+                      characterClass === 'mage'
+                        ? 'Mage'
+                        : characterClass === 'elf'
+                          ? 'Elf'
+                          : characterClass === 'assassin'
+                            ? 'Assassin'
+                            : 'Knight'
+                    }
                     referrerPolicy="no-referrer"
                     draggable={false}
                     className="h-10 w-10 shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
@@ -423,13 +454,27 @@ export const CharacterInfoModal: React.FC<CharacterInfoModalProps> = React.memo(
                           ? 'Arcane Mage'
                           : characterClass === 'elf'
                             ? 'Elf Archer'
-                            : 'Royal Knight'}
+                            : characterClass === 'assassin'
+                              ? 'Shadow Assassin'
+                              : 'Royal Knight'}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>{isDivine ? 'ร่างเซราฟิม (Divine)' : 'ร่างปกติ'}</span>
+                      <span>
+                        {isDivine
+                          ? characterClass === 'assassin'
+                            ? 'ร่างเงาหมาป่าทมิฬ (Wolf Shadow)'
+                            : 'ร่างเซราฟิม (Divine)'
+                          : 'ร่างปกติ'}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        {characterClass === 'mage' ? 'คฑาเวท' : characterClass === 'elf' ? 'ธนู' : 'ดาบคู่'}
+                        {characterClass === 'mage'
+                          ? 'คฑาเวท'
+                          : characterClass === 'elf'
+                            ? 'ธนู'
+                            : characterClass === 'assassin'
+                              ? 'กริชคู่'
+                              : 'ดาบคู่'}
                       </span>
                     </div>
                   </div>
@@ -527,11 +572,19 @@ export const CharacterInfoModal: React.FC<CharacterInfoModalProps> = React.memo(
                               <Sparkles className="h-3.5 w-3.5 text-purple-300" aria-hidden="true" />
                             ) : weaponMode === 'bow' ? (
                               <BowIcon className="h-3.5 w-3.5 text-sky-300" />
+                            ) : weaponMode === 'dagger' ? (
+                              <Swords className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
                             ) : (
                               <Swords className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
                             )}
                             <span>
-                              {weaponMode === 'orb' ? 'คฑาเวท' : weaponMode === 'bow' ? 'ธนู' : 'ดาบคู่'}
+                              {weaponMode === 'orb'
+                                ? 'คฑาเวท'
+                                : weaponMode === 'bow'
+                                  ? 'ธนู'
+                                  : weaponMode === 'dagger'
+                                    ? 'กริชคู่'
+                                    : 'ดาบคู่'}
                             </span>
                           </span>
                         </div>
@@ -923,7 +976,11 @@ export const CharacterInfoModal: React.FC<CharacterInfoModalProps> = React.memo(
                           {statBreakdown.current.critMultiplier.toFixed(2)})
                         </span>
                         <span className="col-span-5 text-right text-[10px] text-amber-100/75">
-                          {isDivine ? 'โบนัสเซราฟิมทำงานอยู่' : `กด R แปลงร่างเป็น x1.78 (${statBreakdown.divinePreview.atk} ATK)`}
+                          {isDivine
+                            ? characterClass === 'assassin'
+                              ? 'โบนัสเงาหมาป่าทมิฬทำงานอยู่'
+                              : 'โบนัสเซราฟิมทำงานอยู่'
+                            : `กด R แปลงร่างเป็น x1.78 (${statBreakdown.divinePreview.atk} ATK)`}
                         </span>
                       </div>
 
@@ -1011,7 +1068,9 @@ export const CharacterInfoModal: React.FC<CharacterInfoModalProps> = React.memo(
                               ? MAGE_CLASS_LOGO_URL
                               : characterClass === 'elf'
                                 ? ELF_CLASS_LOGO_URL
-                                : KNIGHT_CLASS_LOGO_URL
+                                : characterClass === 'assassin'
+                                  ? ASSASSIN_CLASS_LOGO_URL
+                                  : KNIGHT_CLASS_LOGO_URL
                           }
                           alt=""
                           referrerPolicy="no-referrer"
@@ -1026,7 +1085,9 @@ export const CharacterInfoModal: React.FC<CharacterInfoModalProps> = React.memo(
                           ? 'คฑาเวท (+32% ATK / ตัวบางเลือดน้อย)'
                           : characterClass === 'elf'
                             ? 'ธนู (+5% ATK / +5% CRIT / สมดุล)'
-                            : 'ดาบคู่ (+32% HP / +40% DEF / ถึกทนทาน)'}
+                            : characterClass === 'assassin'
+                              ? 'กริชคู่ (+ATK / +CRIT / คอมโบว่องไว)'
+                              : 'ดาบคู่ (+32% HP / +40% DEF / ถึกทนทาน)'}
                       </span>
                     </div>
 
@@ -1072,7 +1133,11 @@ export const CharacterInfoModal: React.FC<CharacterInfoModalProps> = React.memo(
                     <div>
                       <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold text-sky-200">
                         <Sparkles className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-                        <span>สกิลแปลงร่าง (Transformation Skills — 4 สกิล)</span>
+                        <span>
+                          {characterClass === 'assassin'
+                            ? 'สกิลร่างเงาหมาป่าทมิฬ (Wolf Shadow — 4 สกิล)'
+                            : 'สกิลแปลงร่าง (Transformation Skills — 4 สกิล)'}
+                        </span>
                       </div>
                       <div className="grid gap-1.5 sm:grid-cols-2">
                         {getSkillsForClassAndForm(characterClass, 'seraph').map((sk) => (

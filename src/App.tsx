@@ -22,7 +22,10 @@ import {
   computePlayerSaveDigest,
   createCharacterSlot,
   deleteCharacterSlot,
+  deleteGuildInFirebase,
+  leaveGuildInFirebase,
   loadCharacterSlotsWithMeta,
+  loadGuildFromFirebase,
   loadSingleCharacterSlot,
   loadWorldMapForPortal,
   lockCharacterSlotName,
@@ -31,7 +34,11 @@ import {
   preloadUiAndMediaAssets,
   publishAllWorldMapsToFirebase,
   readLocalCharacterSlots,
+  releaseGuildNameInFirebase,
+  reserveGuildNameInFirebase,
   saveCharacterSlot,
+  saveGuildToFirebase,
+  saveTradeReceipt,
   setActiveCharacterSlot,
   subscribeToRtdbConnection,
   subscribeToWorldMap,
@@ -85,7 +92,8 @@ import {
   savePlayerPreferences,
 } from './game/settings';
 import { RotateCw, Smartphone } from 'lucide-react';
-import type { ChatChannel, ChatMessage } from './shared/multiplayer';
+import type { ChatChannel, ChatMessage, GuildState, RemotePlayerSummary } from './shared/multiplayer';
+import type { TradeOfferDraft } from './shared/trade';
 import {
   type ArmorSetTier,
   createInitialPieceCounts,
@@ -214,6 +222,30 @@ const INITIAL_HUD: HudSnapshot = {
   claimedLevelRewards: [],
   onlineCount: 1,
   wsConnected: false,
+  selfNetId: null,
+  selectedPlayerTarget: null,
+  onlinePlayers: [],
+  party: null,
+  guild: null,
+  friends: [],
+  pendingInvites: [],
+  pvp: {
+    active: false,
+    matchId: null,
+    opponentId: null,
+    opponentName: '',
+    opponentLevel: 1,
+    opponentHp: 0,
+    opponentMaxHp: 1,
+    remainingSec: 0,
+    prepRemainingSec: 0,
+    startedAt: 0,
+    winnerId: null,
+    healLocked: false,
+  },
+  activeTrade: null,
+  directChats: {},
+  socialToast: null,
   perf: {
     fps: 60,
     frameMs: 16.7,
@@ -268,9 +300,12 @@ export function App() {
   const cloudSaveHydratedUidRef = useRef<string | null>(null);
   const cloudLoadSettledUidRef = useRef<string | null>(null);
   const pendingFlushTimerRef = useRef<number | null>(null);
+  const guildPointsSaveTimerRef = useRef<number | null>(null);
   const forceRepatchRef = useRef(false);
   const lastSavedDigestRef = useRef('');
   const lastSaveWriteMsRef = useRef(0);
+  const saveRevisionRef = useRef<number>(0);
+  const lastTradeIdRef = useRef<string | undefined>(undefined);
   const autoFsAttemptedRef = useRef(false);
   const lastSavedCountersRef = useRef<{
     level: number;
@@ -472,6 +507,8 @@ export function App() {
         }
         lastSavedDigestRef.current = '';
         lastSaveWriteMsRef.current = 0;
+        saveRevisionRef.current = 0;
+        lastTradeIdRef.current = undefined;
         lastSavedCountersRef.current = {
           level: 1,
           bossesSlain: 0,
@@ -513,6 +550,8 @@ export function App() {
       }
       lastSavedDigestRef.current = '';
       lastSaveWriteMsRef.current = 0;
+      saveRevisionRef.current = 0;
+      lastTradeIdRef.current = undefined;
       characterSlotsRef.current = {};
       setCharacterSlots({});
       selectedSlotIdRef.current = null;
@@ -603,6 +642,10 @@ export function App() {
       window.clearTimeout(pendingFlushTimerRef.current);
       pendingFlushTimerRef.current = null;
     }
+    if (guildPointsSaveTimerRef.current !== null) {
+      window.clearTimeout(guildPointsSaveTimerRef.current);
+      guildPointsSaveTimerRef.current = null;
+    }
   }, []);
 
   const flushPlayerProgress = useCallback(
@@ -662,10 +705,16 @@ export function App() {
         return false;
       }
 
+      const nextRevision = Math.min(
+        1_000_000_000,
+        Math.max(saved?.saveRevision ?? 0, saveRevisionRef.current) + 1,
+      );
       const snap: PlayerSaveData = {
         ...rawSnap,
         userId: activeUser.uid,
         slotId: activeSlotId,
+        saveRevision: nextRevision,
+        ...(lastTradeIdRef.current ? { lastTradeId: lastTradeIdRef.current } : {}),
       };
 
       const digest = computePlayerSaveDigest(snap);
@@ -714,6 +763,7 @@ export function App() {
 
       lastSaveWriteMsRef.current = now;
       if (appliedSessionKeyRef.current === expectedSessionKey) {
+        saveRevisionRef.current = nextRevision;
         playerSaveRef.current = snap;
         setPlayerSave(snap);
         const updatedMap = { ...characterSlotsRef.current, [activeSlotId]: snap };
@@ -723,8 +773,17 @@ export function App() {
 
       setSaveStatus('saving');
       try {
-        await saveCharacterSlot(activeUser, activeSlotId, snap);
+        const syncedRevision = await saveCharacterSlot(activeUser, activeSlotId, snap);
         if (appliedSessionKeyRef.current === expectedSessionKey) {
+          if (typeof syncedRevision === 'number' && syncedRevision > saveRevisionRef.current) {
+            saveRevisionRef.current = syncedRevision;
+            const syncedSnap = { ...snap, saveRevision: syncedRevision };
+            playerSaveRef.current = syncedSnap;
+            setPlayerSave(syncedSnap);
+            const syncedMap = { ...characterSlotsRef.current, [activeSlotId]: syncedSnap };
+            characterSlotsRef.current = syncedMap;
+            setCharacterSlots(syncedMap);
+          }
           lastSavedDigestRef.current = digest;
           lastSavedCountersRef.current = {
             level: snap.level,
@@ -1202,6 +1261,7 @@ export function App() {
   useEffect(() => {
     const handleBeforeLeave = () => {
       if (screenRef.current === 'playing') {
+        engineRef.current?.leavePartyBeforeExit();
         void flushPlayerProgress(true);
       }
     };
@@ -1211,9 +1271,11 @@ export function App() {
       }
     };
     window.addEventListener('pagehide', handleBeforeLeave);
+    window.addEventListener('beforeunload', handleBeforeLeave);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('pagehide', handleBeforeLeave);
+      window.removeEventListener('beforeunload', handleBeforeLeave);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [flushPlayerProgress]);
@@ -1341,6 +1403,15 @@ export function App() {
       void handlePortalWarp(portal);
     });
   }, [handlePortalWarp, engineReady]);
+
+  useEffect(() => {
+    engineRef.current?.setOnRespawnRequested(() => {
+      void handleRespawn();
+    });
+    return () => {
+      engineRef.current?.setOnRespawnRequested(undefined);
+    };
+  }, [handleRespawn, engineReady]);
 
   const handleOpenBlacksmith = useCallback(() => {
     engineRef.current?.setPaused(true);
@@ -1638,6 +1709,21 @@ export function App() {
       if (!activeUser) return;
       cancelPendingFlush();
       appliedSessionKeyRef.current = null;
+      const targetSave =
+        characterSlotsRef.current[slotId] ??
+        (await loadSingleCharacterSlot(activeUser, slotId).catch(() => null));
+      if (targetSave?.guildId) {
+        if (targetSave.guildRole === 'leader') {
+          await deleteGuildInFirebase(targetSave.guildId, targetSave.guildName).catch(() => undefined);
+        } else {
+          await leaveGuildInFirebase(
+            targetSave.guildId,
+            activeUser.uid,
+            slotId,
+            targetSave.displayName,
+          ).catch(() => undefined);
+        }
+      }
       await deleteCharacterSlot(activeUser, slotId);
       setCharacterSlots((prev) => {
         const next = { ...prev };
@@ -1696,6 +1782,8 @@ export function App() {
         setSelectedSlotId(slotId);
         playerSaveRef.current = slotSave;
         setPlayerSave(slotSave);
+        saveRevisionRef.current = Math.max(0, Math.floor(slotSave.saveRevision ?? 0));
+        lastTradeIdRef.current = slotSave.lastTradeId;
         void setActiveCharacterSlot(activeUser, slotId);
 
         const diedBeforeClose = slotSave.playerHp <= 0;
@@ -1752,13 +1840,73 @@ export function App() {
           engine.completeVillageRespawn();
         }
 
+        // Hydrate shared Guild from Firestore (authoritative membership, level, and points)
+        const legacyLocalGuild =
+          slotSave.guildId === undefined ? engine.getCurrentGuildState() : null;
+        const targetGuildId = slotSave.guildId || legacyLocalGuild?.id || '';
+        if (targetGuildId) {
+          const cloudGuild = await loadGuildFromFirebase(targetGuildId).catch(() => null);
+          if (auth.currentUser?.uid !== activeUser.uid) return;
+          if (cloudGuild) {
+            const staleNotice = `คุณไม่ได้เป็นสมาชิกของกิลด์ "${cloudGuild.name}" แล้ว`;
+            engine.hydrateGuildFromCloud(cloudGuild, staleNotice);
+          } else if (
+            slotSave.guildId === undefined &&
+            legacyLocalGuild &&
+            (legacyLocalGuild.role === 'leader' ||
+              legacyLocalGuild.leaderUid === activeUser.uid ||
+              legacyLocalGuild.leaderName === slotSave.displayName)
+          ) {
+            const migratedGuild: GuildState = {
+              ...legacyLocalGuild,
+              leaderUid: activeUser.uid,
+              role: 'leader',
+              members: (legacyLocalGuild.members.length > 0
+                ? legacyLocalGuild.members
+                : [
+                    {
+                      id: 'local',
+                      uid: activeUser.uid,
+                      slotId,
+                      name: slotSave.displayName,
+                      level: slotSave.level,
+                      characterClass: slotSave.characterClass,
+                      role: 'leader' as const,
+                      online: true,
+                      contributedPoints: 0,
+                    },
+                  ]
+              ).map((m) =>
+                m.role === 'leader' || m.name === slotSave.displayName
+                  ? { ...m, uid: m.uid ?? activeUser.uid, slotId: m.slotId ?? slotId }
+                  : m,
+              ),
+            };
+            await reserveGuildNameInFirebase(migratedGuild.name, migratedGuild.id).catch(
+              () => undefined,
+            );
+            await saveGuildToFirebase(migratedGuild).catch(() => undefined);
+            engine.hydrateGuildFromCloud(migratedGuild);
+          } else if (slotSave.guildId) {
+            engine.hydrateGuildFromCloud(
+              null,
+              slotSave.guildName ? `กิลด์ "${slotSave.guildName}" ถูกยุบไปแล้ว` : undefined,
+            );
+          }
+        }
+
         const snap = engine.getPlayerSaveSnapshot(activeUser.uid, slotSave.displayName, prefs);
         const cloudDigest = computePlayerSaveDigest(slotSave);
         appliedCloudDigestRef.current = cloudDigest;
+        const guildChangedOnHydrate =
+          (snap.guildId ?? '') !== (slotSave.guildId ?? '') ||
+          (snap.guildName ?? '') !== (slotSave.guildName ?? '') ||
+          (snap.guildRole ?? 'none') !== (slotSave.guildRole ?? 'none');
         const rewardOrExpiryMutated =
           (snap.claimedLevelRewards?.includes(1) ?? false) !==
             (slotSave.claimedLevelRewards?.includes(1) ?? false) ||
-          (snap.gearItems?.length ?? 0) !== (slotSave.gearItems?.length ?? 0);
+          (snap.gearItems?.length ?? 0) !== (slotSave.gearItems?.length ?? 0) ||
+          guildChangedOnHydrate;
         lastSavedDigestRef.current = rewardOrExpiryMutated ? cloudDigest : computePlayerSaveDigest(snap);
         lastSavedCountersRef.current = {
           level: snap.level,
@@ -1771,6 +1919,9 @@ export function App() {
         };
         // Only unlock autosaves AFTER the exact slot is fully applied inside the engine
         appliedSessionKeyRef.current = `${activeUser.uid}:${slotId}`;
+        if (guildChangedOnHydrate) {
+          void flushPlayerProgress(true);
+        }
 
         engine.connectOnline(slotSave.displayName || activeUser.displayName || 'Knight');
         engine.startGameplay();
@@ -1797,6 +1948,8 @@ export function App() {
     cancelPendingFlush();
     appliedSessionKeyRef.current = null;
     appliedCloudDigestRef.current = '';
+    saveRevisionRef.current = 0;
+    lastTradeIdRef.current = undefined;
     engineRef.current?.disconnectAndResetSession();
     engineRef.current?.setPaused(true);
     setScreen('charSelect');
@@ -2160,6 +2313,224 @@ export function App() {
     void flushPlayerProgress(true);
   }, [flushPlayerProgress]);
 
+  const handleSelectPlayerTarget = useCallback((player: RemotePlayerSummary) => {
+    engineRef.current?.selectPlayerTarget(player);
+  }, []);
+  const handleSelectPlayerById = useCallback((playerId: string) => {
+    engineRef.current?.selectPlayerTargetById(playerId);
+  }, []);
+  const handleSelectPlayerByName = useCallback((name: string, fallbackId?: string) => {
+    engineRef.current?.selectPlayerTargetByName(name, fallbackId);
+  }, []);
+  const handleClearPlayerTarget = useCallback(() => {
+    engineRef.current?.clearSelectedPlayerTarget(false);
+  }, []);
+  const handleInviteParty = useCallback((targetId: string, targetName: string) => {
+    engineRef.current?.inviteToParty(targetId, targetName);
+  }, []);
+  const handleLeaveParty = useCallback(() => {
+    engineRef.current?.leaveParty();
+  }, []);
+  const handleKickPartyMember = useCallback((targetId: string) => {
+    engineRef.current?.kickPartyMember(targetId);
+  }, []);
+  const handleDisbandParty = useCallback(() => {
+    engineRef.current?.disbandParty();
+  }, []);
+  useEffect(() => {
+    if (!engineReady || !engineRef.current) return;
+    engineRef.current.setOnGuildCallbacks({
+      onGuildDisbanded: (guildName, guildId) => {
+        if (guildPointsSaveTimerRef.current !== null) {
+          window.clearTimeout(guildPointsSaveTimerRef.current);
+          guildPointsSaveTimerRef.current = null;
+        }
+        if (guildId) {
+          void deleteGuildInFirebase(guildId, guildName);
+        } else {
+          void releaseGuildNameInFirebase(guildName);
+        }
+        void flushPlayerProgress(true);
+      },
+      onGuildCreateRejected: (guildName) => {
+        if (guildPointsSaveTimerRef.current !== null) {
+          window.clearTimeout(guildPointsSaveTimerRef.current);
+          guildPointsSaveTimerRef.current = null;
+        }
+        void releaseGuildNameInFirebase(guildName);
+        void flushPlayerProgress(true);
+      },
+      onGuildStateChanged: (guild, reason, prevGuild) => {
+        const activeUser = auth.currentUser;
+        if (!activeUser) return;
+        if (reason === 'points') {
+          if (!guild) return;
+          if (guildPointsSaveTimerRef.current !== null) {
+            window.clearTimeout(guildPointsSaveTimerRef.current);
+          }
+          guildPointsSaveTimerRef.current = window.setTimeout(() => {
+            guildPointsSaveTimerRef.current = null;
+            if (auth.currentUser?.uid === activeUser.uid) {
+              void saveGuildToFirebase(guild);
+            }
+          }, 2500);
+          return;
+        }
+        if (guildPointsSaveTimerRef.current !== null) {
+          window.clearTimeout(guildPointsSaveTimerRef.current);
+          guildPointsSaveTimerRef.current = null;
+        }
+        if (guild && (reason === 'create' || reason === 'sync')) {
+          void saveGuildToFirebase(guild);
+          const curSave = playerSaveRef.current;
+          if (
+            !curSave ||
+            (curSave.guildId ?? '') !== guild.id ||
+            (curSave.guildName ?? '') !== guild.name ||
+            (curSave.guildRole ?? 'none') !== (guild.role ?? 'member')
+          ) {
+            void flushPlayerProgress(true);
+          }
+          return;
+        }
+        if (reason === 'leave') {
+          const slotId = engineRef.current?.getActiveSlotId() ?? selectedSlotIdRef.current ?? undefined;
+          const charName = playerSaveRef.current?.displayName;
+          if (prevGuild?.id) {
+            void leaveGuildInFirebase(prevGuild.id, activeUser.uid, slotId, charName);
+          }
+          void flushPlayerProgress(true);
+          return;
+        }
+        if (reason === 'kicked') {
+          void flushPlayerProgress(true);
+        }
+      },
+    });
+  }, [engineReady, flushPlayerProgress]);
+
+  useEffect(() => {
+    if (!engineReady || !engineRef.current) return;
+    engineRef.current.setOnTradeCompleted((receipt) => {
+      lastTradeIdRef.current = receipt.tradeId;
+      void flushPlayerProgress(true);
+      const activeUser = auth.currentUser;
+      if (activeUser) {
+        const selfName =
+          playerSaveRef.current?.displayName || activeUser.displayName || 'Knight';
+        void saveTradeReceipt(activeUser, selfName, receipt);
+      }
+    });
+    return () => {
+      engineRef.current?.setOnTradeCompleted(undefined);
+    };
+  }, [engineReady, flushPlayerProgress]);
+
+  const handleCreateGuild = useCallback(
+    async (guildName: string): Promise<{ ok: boolean; message: string }> => {
+      const engine = engineRef.current;
+      if (!engine) {
+        return { ok: false, message: 'ยังไม่พร้อมสร้างกิลด์ในขณะนี้' };
+      }
+      const precheck = engine.canCreateGuildViaChief(guildName);
+      if (!precheck.ok || !precheck.cleanName) {
+        return { ok: false, message: precheck.message };
+      }
+      const cleanName = precheck.cleanName;
+      const guildId = `guild_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+      // 1. Check live multiplayer server registry before reserving or deducting gold
+      try {
+        const resp = await fetch(`/api/guilds/check?name=${encodeURIComponent(cleanName)}`, {
+          signal: AbortSignal.timeout(4000),
+        });
+        if (resp.ok) {
+          const checkJson = (await resp.json()) as { available?: boolean; reason?: string };
+          if (checkJson.available === false) {
+            return {
+              ok: false,
+              message: checkJson.reason || `ชื่อกิลด์ "${cleanName}" ถูกใช้งานแล้ว กรุณาตั้งชื่ออื่น`,
+            };
+          }
+        }
+      } catch {
+        // Offline or unreachable HTTP endpoint; continue to Firebase & engine checks
+      }
+
+      // 2. Atomically claim unique guild name in Firebase Firestore
+      const fbReserve = await reserveGuildNameInFirebase(cleanName, guildId);
+      if (!fbReserve.ok) {
+        return {
+          ok: false,
+          message: fbReserve.reason || `ชื่อกิลด์ "${cleanName}" ถูกใช้งานแล้ว กรุณาตั้งชื่ออื่น`,
+        };
+      }
+
+      const finalName = fbReserve.cleanName ?? cleanName;
+      const res = engine.createGuildViaChief(finalName, guildId);
+      if (!res.ok) {
+        if (fbReserve.reservedInFirebase) {
+          await releaseGuildNameInFirebase(finalName);
+        }
+        return res;
+      }
+      void flushPlayerProgress(true);
+      return res;
+    },
+    [flushPlayerProgress],
+  );
+  const handleInviteGuild = useCallback((targetId: string, targetName: string) => {
+    engineRef.current?.inviteToGuild(targetId, targetName);
+  }, []);
+  const handleLeaveGuild = useCallback(() => {
+    engineRef.current?.leaveGuild();
+  }, []);
+  const handleDisbandGuild = useCallback(() => {
+    engineRef.current?.disbandGuild();
+  }, []);
+  const handleKickGuildMember = useCallback((targetId: string, targetName?: string) => {
+    engineRef.current?.kickGuildMember(targetId, targetName);
+  }, []);
+  const handleSetGuildRole = useCallback(
+    (targetId: string, targetName: string | undefined, role: 'vice_leader' | 'member') => {
+      engineRef.current?.setGuildMemberRole(targetId, targetName, role);
+    },
+    [],
+  );
+  const handleLevelUpGuild = useCallback(() => {
+    engineRef.current?.levelUpGuild();
+  }, []);
+  const handleAddFriend = useCallback((player: RemotePlayerSummary) => {
+    engineRef.current?.addFriend(player);
+  }, []);
+  const handleRemoveFriend = useCallback((friendId: string) => {
+    engineRef.current?.removeFriend(friendId);
+  }, []);
+  const handleSendFriendChat = useCallback((toId: string, toName: string, text: string) => {
+    engineRef.current?.sendFriendChat(toId, toName, text);
+  }, []);
+  const handleChallengePvp = useCallback((targetId: string, targetName: string) => {
+    engineRef.current?.challengePvp(targetId, targetName);
+  }, []);
+  const handleRespondPendingInvite = useCallback((inviteId: string, accept: boolean) => {
+    engineRef.current?.respondPendingInvite(inviteId, accept);
+  }, []);
+  const handleForfeitPvp = useCallback(() => {
+    engineRef.current?.forfeitPvp();
+  }, []);
+  const handleRequestTrade = useCallback((targetId: string, targetName: string) => {
+    engineRef.current?.requestTrade(targetId, targetName);
+  }, []);
+  const handleUpdateTradeOffer = useCallback((offer: TradeOfferDraft) => {
+    engineRef.current?.updateTradeOffer(offer);
+  }, []);
+  const handleConfirmTrade = useCallback((version: number, confirm: boolean) => {
+    engineRef.current?.confirmTrade(version, confirm);
+  }, []);
+  const handleCancelTrade = useCallback(() => {
+    engineRef.current?.cancelTrade();
+  }, []);
+
   const isCurrentUserGm = isSuperGmEmail(user?.email);
 
   return (
@@ -2310,6 +2681,31 @@ export function App() {
           onGmSpawnAllItems={handleGmSpawnAllItems}
           onGmSpawnItem={handleGmSpawnItem}
           onGmMaxUpgrades={handleGmMaxUpgrades}
+          onSelectPlayerTarget={handleSelectPlayerTarget}
+          onSelectPlayerById={handleSelectPlayerById}
+          onSelectPlayerByName={handleSelectPlayerByName}
+          onClearPlayerTarget={handleClearPlayerTarget}
+          onInviteParty={handleInviteParty}
+          onLeaveParty={handleLeaveParty}
+          onKickPartyMember={handleKickPartyMember}
+          onDisbandParty={handleDisbandParty}
+          onCreateGuild={handleCreateGuild}
+          onInviteGuild={handleInviteGuild}
+          onLeaveGuild={handleLeaveGuild}
+          onDisbandGuild={handleDisbandGuild}
+          onKickGuildMember={handleKickGuildMember}
+          onSetGuildRole={handleSetGuildRole}
+          onLevelUpGuild={handleLevelUpGuild}
+          onAddFriend={handleAddFriend}
+          onRemoveFriend={handleRemoveFriend}
+          onSendFriendChat={handleSendFriendChat}
+          onChallengePvp={handleChallengePvp}
+          onRespondPendingInvite={handleRespondPendingInvite}
+          onForfeitPvp={handleForfeitPvp}
+          onRequestTrade={handleRequestTrade}
+          onUpdateTradeOffer={handleUpdateTradeOffer}
+          onConfirmTrade={handleConfirmTrade}
+          onCancelTrade={handleCancelTrade}
         />
       )}
 

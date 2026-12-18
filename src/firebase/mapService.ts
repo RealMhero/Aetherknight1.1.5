@@ -1,5 +1,6 @@
 import {
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocFromServer,
@@ -39,8 +40,16 @@ import {
   type WorldMapData,
 } from '../game/mapData';
 import { sanitizePlayerPreferences } from '../game/settings';
-import { DEFAULT_INVENTORY } from '../game/inventory';
+import { DEFAULT_INVENTORY, PIECE_SLOT_LABEL_TH } from '../game/inventory';
+import { clampGuildLevel, encodeGuildNameKey, MAX_GUILD_MEMBERS, normalizeGuildName } from '../shared/guildConfig';
+import type { GuildMemberInfo, GuildRole, GuildState } from '../shared/multiplayer';
 import { isSuperGmEmail, sanitizeSafeCharacterName, validateCharacterName } from '../shared/moderation';
+import {
+  type TradeCompletePayload,
+  type TradeOfferPayload,
+  TRADE_GOLD_CAP,
+  TRADABLE_CONSUMABLE_MAP,
+} from '../shared/trade';
 import {
   ARMOR_SET_DEFS,
   ARMOR_SET_ORDER,
@@ -452,7 +461,13 @@ function sanitizePieceCounts(
   const out = createInitialPieceCounts(1, characterClass);
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const primaryWeapon =
-    characterClass === 'elf' ? 'bow' : characterClass === 'mage' ? 'orb' : 'sword';
+    characterClass === 'elf'
+      ? 'bow'
+      : characterClass === 'mage'
+        ? 'orb'
+        : characterClass === 'assassin'
+          ? 'dagger'
+          : 'sword';
 
   for (const tier of ARMOR_SET_ORDER) {
     const alias = LEGACY_TIER_ALIAS.find((a) => a.tier === tier);
@@ -469,7 +484,8 @@ function sanitizePieceCounts(
         out[tier][piece] = Math.min(999, Math.max(minWeapon, Math.round(val)));
       } else {
         const isOtherWeapon =
-          (piece === 'sword' || piece === 'bow' || piece === 'orb') && piece !== primaryWeapon;
+          (piece === 'sword' || piece === 'bow' || piece === 'orb' || piece === 'dagger') &&
+          piece !== primaryWeapon;
         out[tier][piece] = isOtherWeapon
           ? 0
           : Math.min(999, Math.max(minWeapon, setCounts[tier] ?? 0));
@@ -556,18 +572,26 @@ function sanitizeClaimedLevelRewards(raw: unknown): number[] {
 export function getDefaultLearnedSkillsForClass(characterClass: CharacterClass): string[] {
   if (characterClass === 'elf') return ['elf_bow_1'];
   if (characterClass === 'mage') return ['mage_orb_1'];
+  if (characterClass === 'assassin') return ['assassin_dagger_1'];
   return ['knight_ds_1'];
 }
 
 export function sanitizeCharacterClass(raw: unknown): CharacterClass {
   if (raw === 'elf') return 'elf';
   if (raw === 'mage') return 'mage';
+  if (raw === 'assassin') return 'assassin';
   return 'knight';
 }
 
 export function sanitizeLearnedSkills(raw: unknown, characterClass: CharacterClass): string[] {
   const starter =
-    characterClass === 'elf' ? 'elf_bow_1' : characterClass === 'mage' ? 'mage_orb_1' : 'knight_ds_1';
+    characterClass === 'elf'
+      ? 'elf_bow_1'
+      : characterClass === 'mage'
+        ? 'mage_orb_1'
+        : characterClass === 'assassin'
+          ? 'assassin_dagger_1'
+          : 'knight_ds_1';
   const out = new Set<string>([starter]);
   if (Array.isArray(raw)) {
     for (const item of raw) {
@@ -582,6 +606,24 @@ export function sanitizeLearnedSkills(raw: unknown, characterClass: CharacterCla
 function sanitizeSlotId(raw: unknown): CharacterSlotId | undefined {
   if (typeof raw !== 'string') return undefined;
   return (CHARACTER_SLOT_IDS as readonly string[]).includes(raw) ? (raw as CharacterSlotId) : undefined;
+}
+
+function sanitizeGuildIdField(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 128);
+  return trimmed && MAP_ID_PATTERN.test(trimmed) ? trimmed : '';
+}
+
+function sanitizeGuildNameField(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/\s+/g, ' ').trim().slice(0, 48);
+}
+
+function sanitizeGuildRoleField(raw: unknown): 'none' | GuildRole {
+  if (raw === 'leader' || raw === 'vice_leader' || raw === 'member') {
+    return raw;
+  }
+  return 'none';
 }
 
 export function parsePlayerSaveDoc(
@@ -713,13 +755,23 @@ export function parsePlayerSaveDoc(
     equippedSet,
     equippedGear,
     armorEquipped: typeof raw.armorEquipped === 'boolean' ? raw.armorEquipped : true,
-    weaponMode: characterClass === 'elf' ? 'bow' : characterClass === 'mage' ? 'orb' : 'sword',
+    weaponMode:
+      characterClass === 'elf'
+        ? 'bow'
+        : characterClass === 'mage'
+          ? 'orb'
+          : characterClass === 'assassin'
+            ? 'dagger'
+            : 'sword',
     isTransformed: activeTransform,
     transformRemainingSec: activeTransform ? rawRemainingSec : 0,
     transformUnlocked,
     transformQuestStatus,
     transformQuestKills,
     characterNameLocked,
+    ...(raw.guildId !== undefined ? { guildId: sanitizeGuildIdField(raw.guildId) } : {}),
+    ...(raw.guildName !== undefined ? { guildName: sanitizeGuildNameField(raw.guildName) } : {}),
+    ...(raw.guildRole !== undefined ? { guildRole: sanitizeGuildRoleField(raw.guildRole) } : {}),
     claimedLevelRewards: sanitizeClaimedLevelRewards(raw.claimedLevelRewards),
     learnedSkills,
     preferences: sanitizePlayerPreferences(raw.preferences, userId),
@@ -731,6 +783,13 @@ export function parsePlayerSaveDoc(
       ? normalizeYaw(Number(raw.lastYaw))
       : round2(fallbackMap.playerSpawn.yaw),
     playerHp: parsedHp,
+    saveRevision:
+      typeof raw.saveRevision === 'number' && Number.isFinite(raw.saveRevision)
+        ? Math.min(1_000_000_000, Math.max(0, Math.floor(raw.saveRevision)))
+        : 0,
+    ...(typeof raw.lastTradeId === 'string' && MAP_ID_PATTERN.test(raw.lastTradeId)
+      ? { lastTradeId: raw.lastTradeId }
+      : {}),
   };
 }
 
@@ -746,7 +805,7 @@ export function computePlayerSaveDigest(snap: PlayerSaveData): string {
   const prefsDigest = JSON.stringify(snap.preferences ?? {});
   const rewardsDigest = JSON.stringify(snap.claimedLevelRewards ?? []);
   const skillsDigest = JSON.stringify(snap.learnedSkills ?? []);
-  return `${snap.slotId ?? ''}|${snap.characterClass}|${snap.displayName}|${snap.characterNameLocked ? 1 : 0}|${snap.level}|${snap.exp}|${snap.monstersSlain}|${snap.bossesSlain}|${snap.manaHits}|${snap.highestDamage}|${snap.gold}|${snap.hpPotions}|${snap.expPotions}|${snap.divineElixirs}|${snap.warpScrolls}|${snap.transformScrolls ?? 0}|${snap.transformRemainingSec ?? 0}|${snap.transformUnlocked ? 1 : 0}|${snap.transformQuestStatus ?? 'not_started'}|${snap.transformQuestKills ?? 0}|${rewardsDigest}|${skillsDigest}|${snap.manaShards}|${snap.ancientKeys}|${snap.magicScrolls}|${snap.beastTrophies}|${snap.bossCores}|${snap.crystalSeals}|${snap.upgradeStonesNormal}|${snap.upgradeStonesHigh}|${snap.upgradeStonesSuper}|${snap.miningGloves}|${snap.miningGloveDurability}|${setsDigest}|${snap.equippedSet}|${snap.armorEquipped}|${snap.weaponMode}|${snap.isTransformed ? 1 : 0}|${prefsDigest}|${gearDigest}|${piecesDigest}|${upgradesDigest}|${optionsDigest}|${gearItemsDigest}|${equippedIdsDigest}|${allocDigest}|${snap.lastMapId}|${snap.lastPosX}|${snap.lastPosY ?? 0}|${snap.lastPosZ}|${snap.lastYaw}|${snap.playerHp}`;
+  return `${snap.slotId ?? ''}|${snap.characterClass}|${snap.displayName}|${snap.characterNameLocked ? 1 : 0}|${snap.guildId ?? ''}|${snap.guildName ?? ''}|${snap.guildRole ?? 'none'}|${snap.level}|${snap.exp}|${snap.monstersSlain}|${snap.bossesSlain}|${snap.manaHits}|${snap.highestDamage}|${snap.gold}|${snap.hpPotions}|${snap.expPotions}|${snap.divineElixirs}|${snap.warpScrolls}|${snap.transformScrolls ?? 0}|${snap.transformRemainingSec ?? 0}|${snap.transformUnlocked ? 1 : 0}|${snap.transformQuestStatus ?? 'not_started'}|${snap.transformQuestKills ?? 0}|${rewardsDigest}|${skillsDigest}|${snap.manaShards}|${snap.ancientKeys}|${snap.magicScrolls}|${snap.beastTrophies}|${snap.bossCores}|${snap.crystalSeals}|${snap.upgradeStonesNormal}|${snap.upgradeStonesHigh}|${snap.upgradeStonesSuper}|${snap.miningGloves}|${snap.miningGloveDurability}|${setsDigest}|${snap.equippedSet}|${snap.armorEquipped}|${snap.weaponMode}|${snap.isTransformed ? 1 : 0}|${prefsDigest}|${gearDigest}|${piecesDigest}|${upgradesDigest}|${optionsDigest}|${gearItemsDigest}|${equippedIdsDigest}|${allocDigest}|${snap.lastMapId}|${snap.lastPosX}|${snap.lastPosY ?? 0}|${snap.lastPosZ}|${snap.lastYaw}|${snap.playerHp}`;
 }
 
 const LOCAL_SAVE_PREFIX = 'aetherknight_player_save_v1_';
@@ -828,13 +887,23 @@ export function buildInitialGuestSave(
     equippedSet: 'lv1',
     equippedGear: createStarterEquippedGear(characterClass),
     armorEquipped: true,
-    weaponMode: characterClass === 'elf' ? 'bow' : characterClass === 'mage' ? 'orb' : 'sword',
+    weaponMode:
+      characterClass === 'elf'
+        ? 'bow'
+        : characterClass === 'mage'
+          ? 'orb'
+          : characterClass === 'assassin'
+            ? 'dagger'
+            : 'sword',
     isTransformed: false,
     transformRemainingSec: 0,
     transformUnlocked: false,
     transformQuestStatus: 'not_started',
     transformQuestKills: 0,
     characterNameLocked: false,
+    guildId: '',
+    guildName: '',
+    guildRole: 'none',
     claimedLevelRewards: [STARTER_TIMED_WEAPON_REWARD_ID],
     learnedSkills: getDefaultLearnedSkillsForClass(characterClass),
     preferences: sanitizePlayerPreferences(null, uid),
@@ -844,6 +913,7 @@ export function buildInitialGuestSave(
     lastPosZ: starterMap.playerSpawn.z,
     lastYaw: normalizeYaw(starterMap.playerSpawn.yaw),
     playerHp: 120,
+    saveRevision: 0,
   };
 }
 
@@ -1313,13 +1383,23 @@ export async function savePlayerProgress(save: PlayerSaveData): Promise<void> {
     equippedSet,
     equippedGear,
     armorEquipped: Boolean(save.armorEquipped ?? true),
-    weaponMode: characterClass === 'elf' ? 'bow' : characterClass === 'mage' ? 'orb' : 'sword',
+    weaponMode:
+      characterClass === 'elf'
+        ? 'bow'
+        : characterClass === 'mage'
+          ? 'orb'
+          : characterClass === 'assassin'
+            ? 'dagger'
+            : 'sword',
     isTransformed: activeTransform,
     transformRemainingSec,
     transformUnlocked,
     transformQuestStatus,
     transformQuestKills,
     characterNameLocked,
+    guildId: sanitizeGuildIdField(save.guildId),
+    guildName: sanitizeGuildNameField(save.guildName),
+    guildRole: sanitizeGuildIdField(save.guildId) ? sanitizeGuildRoleField(save.guildRole) : 'none',
     claimedLevelRewards,
     learnedSkills,
     preferences,
@@ -1358,6 +1438,9 @@ export async function savePlayerProgress(save: PlayerSaveData): Promise<void> {
     transformQuestStatus,
     transformQuestKills,
     characterNameLocked,
+    guildId: payload.guildId,
+    guildName: payload.guildName,
+    guildRole: payload.guildRole,
     claimedLevelRewards,
     learnedSkills,
     preferences,
@@ -1640,8 +1723,15 @@ function buildMutableCharacterFields(user: User, save: PlayerSaveData): Record<s
   const claimedLevelRewards = sanitizeClaimedLevelRewards(save.claimedLevelRewards);
   const learnedSkills = sanitizeLearnedSkills(save.learnedSkills, characterClass);
 
+  const cleanGuildId = sanitizeGuildIdField(save.guildId);
+  const cleanGuildName = cleanGuildId ? sanitizeGuildNameField(save.guildName) : '';
+  const cleanGuildRole = cleanGuildId ? sanitizeGuildRoleField(save.guildRole) : 'none';
+
   return {
     displayName: cleanName,
+    guildId: cleanGuildId,
+    guildName: cleanGuildName,
+    guildRole: cleanGuildRole,
     level,
     exp: clampInt(save.exp, 0, 0, 10000000),
     monstersSlain: clampInt(save.monstersSlain, 0, 0, 10000000),
@@ -1678,7 +1768,14 @@ function buildMutableCharacterFields(user: User, save: PlayerSaveData): Record<s
     equippedSet,
     equippedGear,
     armorEquipped: Boolean(save.armorEquipped ?? true),
-    weaponMode: characterClass === 'elf' ? 'bow' : characterClass === 'mage' ? 'orb' : 'sword',
+    weaponMode:
+      characterClass === 'elf'
+        ? 'bow'
+        : characterClass === 'mage'
+          ? 'orb'
+          : characterClass === 'assassin'
+            ? 'dagger'
+            : 'sword',
     isTransformed: activeTransform,
     transformRemainingSec,
     transformUnlocked,
@@ -1694,8 +1791,100 @@ function buildMutableCharacterFields(user: User, save: PlayerSaveData): Record<s
     lastPosZ: clampCoord(save.lastPosZ, targetMap.playerSpawn.z, -maxCoord, maxCoord),
     lastYaw: normalizeYaw(save.lastYaw),
     playerHp: clampInt(save.playerHp, 120, 0, 500000),
+    saveRevision: clampInt(save.saveRevision, 0, 0, 1_000_000_000),
+    ...(typeof save.lastTradeId === 'string' && MAP_ID_PATTERN.test(save.lastTradeId)
+      ? { lastTradeId: save.lastTradeId.slice(0, 64) }
+      : {}),
     updatedAt: USE_REALTIME_DATABASE ? rtdbServerTimestamp() : serverTimestamp(),
   };
+}
+
+const CHARACTER_SLOT_ALLOWED_KEYS = new Set<string>([
+  'userId',
+  'slotId',
+  'characterClass',
+  'displayName',
+  'characterNameLocked',
+  'level',
+  'exp',
+  'monstersSlain',
+  'bossesSlain',
+  'manaHits',
+  'highestDamage',
+  'gold',
+  'hpPotions',
+  'expPotions',
+  'divineElixirs',
+  'warpScrolls',
+  'transformScrolls',
+  'manaShards',
+  'ancientKeys',
+  'magicScrolls',
+  'beastTrophies',
+  'bossCores',
+  'crystalSeals',
+  'upgradeStonesNormal',
+  'upgradeStonesHigh',
+  'upgradeStonesSuper',
+  'miningGloves',
+  'miningGloveDurability',
+  'setCounts',
+  'starterSets',
+  'kings1Sets',
+  'kings2Sets',
+  'pieceCounts',
+  'gearUpgradeLevels',
+  'gearSpecialOptions',
+  'gearItems',
+  'equippedGearIds',
+  'allocatedStats',
+  'equippedSet',
+  'equippedGear',
+  'armorEquipped',
+  'weaponMode',
+  'isTransformed',
+  'transformRemainingSec',
+  'transformUnlocked',
+  'transformQuestStatus',
+  'transformQuestKills',
+  'claimedLevelRewards',
+  'learnedSkills',
+  'preferences',
+  'guildId',
+  'guildName',
+  'guildRole',
+  'lastMapId',
+  'lastPosX',
+  'lastPosY',
+  'lastPosZ',
+  'lastYaw',
+  'playerHp',
+  'saveRevision',
+  'lastTradeId',
+  'createdAt',
+  'updatedAt',
+]);
+
+function isFirestoreTimestampLike(val: unknown): boolean {
+  return (
+    typeof val === 'object' &&
+    val !== null &&
+    'toMillis' in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === 'function'
+  );
+}
+
+function buildLegacyCleanupFields(serverData: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(serverData)) {
+    if (!CHARACTER_SLOT_ALLOWED_KEYS.has(key)) {
+      patch[key] = deleteField();
+    }
+  }
+  if ('createdAt' in serverData && !isFirestoreTimestampLike(serverData.createdAt)) {
+    patch.createdAt = serverTimestamp();
+  }
+  return patch;
 }
 
 export interface CharacterSlotsLoadResult {
@@ -1989,7 +2178,14 @@ export async function createCharacterSlot(
 
   const starter = buildInitialGuestSave(uid, nameCheck.cleanName, characterClass, slotId);
   starter.characterNameLocked = true;
-  starter.weaponMode = characterClass === 'elf' ? 'bow' : characterClass === 'mage' ? 'orb' : 'sword';
+  starter.weaponMode =
+    characterClass === 'elf'
+      ? 'bow'
+      : characterClass === 'mage'
+        ? 'orb'
+        : characterClass === 'assassin'
+          ? 'dagger'
+          : 'sword';
 
   const mutable = buildMutableCharacterFields(activeUser, starter);
   const slotPath = `users/${uid}/characters/${slotId}`;
@@ -2529,11 +2725,13 @@ export async function lockCharacterSlotName(
             characterNameLocked: true,
           };
           const mutable = buildMutableCharacterFields(activeUser, updatedSave);
+          const existingSlotRaw = slotSnap.exists() ? (slotSnap.data() as Record<string, unknown>) : undefined;
           const slotPayload = {
             userId: uid,
             slotId,
             characterClass: curSave.characterClass,
             ...mutable,
+            ...(existingSlotRaw ? buildLegacyCleanupFields(existingSlotRaw) : {}),
             displayName: nameCheck.cleanName,
             characterNameLocked: true,
             updatedAt: serverTimestamp(),
@@ -2629,11 +2827,13 @@ export async function lockCharacterSlotName(
         characterNameLocked: true,
       };
       const mutable = buildMutableCharacterFields(activeUser, updatedSave);
+      const existingSlotRaw = slotSnap.exists() ? (slotSnap.data() as Record<string, unknown>) : undefined;
       const slotPayload = {
         userId: uid,
         slotId,
         characterClass: curSave.characterClass,
         ...mutable,
+        ...(existingSlotRaw ? buildLegacyCleanupFields(existingSlotRaw) : {}),
         displayName: nameCheck.cleanName,
         characterNameLocked: true,
         updatedAt: serverTimestamp(),
@@ -2689,11 +2889,11 @@ export async function saveCharacterSlot(
   user: User,
   slotId: CharacterSlotId,
   save: PlayerSaveData,
-): Promise<void> {
+): Promise<number> {
   const activeUser = auth.currentUser && auth.currentUser.uid === user.uid ? auth.currentUser : user;
   const uid = activeUser.uid;
   if (!MAP_ID_PATTERN.test(uid) || !(CHARACTER_SLOT_IDS as readonly string[]).includes(slotId)) {
-    return;
+    return clampInt(save.saveRevision, 0, 0, 1_000_000_000);
   }
   // Strict cross-slot / cross-account protection: never allow saving a different slot or account into slotId
   if (save.slotId && save.slotId !== slotId) {
@@ -2721,9 +2921,17 @@ export async function saveCharacterSlot(
     userId: uid,
     slotId,
     characterClass,
-    weaponMode: characterClass === 'elf' ? 'bow' : characterClass === 'mage' ? 'orb' : 'sword',
+    weaponMode:
+      characterClass === 'elf'
+        ? 'bow'
+        : characterClass === 'mage'
+          ? 'orb'
+          : characterClass === 'assassin'
+            ? 'dagger'
+            : 'sword',
   };
   const mutable = buildMutableCharacterFields(activeUser, normalizedSave);
+  let resolvedRevision = clampInt(mutable.saveRevision, 0, 0, 1_000_000_000);
 
   try {
     if (USE_REALTIME_DATABASE && rtdb) {
@@ -2738,7 +2946,7 @@ export async function saveCharacterSlot(
         }),
         8000,
       );
-      return;
+      return resolvedRevision;
     }
 
     const slotRef = doc(db, 'users', uid, 'characters', slotId);
@@ -2751,9 +2959,9 @@ export async function saveCharacterSlot(
       ...mutable,
     };
 
-    const writeSlot = async (): Promise<void> => {
+    const writeSlot = async (payloadToWrite: Record<string, unknown>): Promise<void> => {
       try {
-        await withFirestoreTimeout(updateDoc(slotRef, guardedUpdatePayload), 8000);
+        await withFirestoreTimeout(updateDoc(slotRef, payloadToWrite), 8000);
       } catch (updateErr) {
         const code =
           typeof updateErr === 'object' && updateErr !== null && 'code' in updateErr
@@ -2769,17 +2977,67 @@ export async function saveCharacterSlot(
     };
 
     try {
-      await writeSlot();
+      await writeSlot(guardedUpdatePayload);
     } catch (firstErr) {
       if (isFirebasePermissionError(firstErr)) {
         await activeUser.getIdToken(true).catch(() => undefined);
-        await writeSlot();
+        // Inspect existing server document on permission error so legacy fields, stale revisions,
+        // or locked name/class metadata can be reconciled safely without weakening security rules.
+        let healedPayload: Record<string, unknown> | null = null;
+        try {
+          const serverSnap = await withFirestoreTimeout(getDocFromServer(slotRef), 6000);
+          if (!serverSnap.exists()) {
+            removeLocalCharacterSlot(uid, slotId);
+            throw new Error('ไม่พบข้อมูลตัวละครในสล็อตนี้บนเซิร์ฟเวอร์ (อาจถูกลบไปแล้ว)');
+          }
+          const serverData = serverSnap.data() as Record<string, unknown>;
+          const cleanupPatch = buildLegacyCleanupFields(serverData);
+          const serverClass =
+            serverData.characterClass === 'knight' ||
+            serverData.characterClass === 'elf' ||
+            serverData.characterClass === 'mage' ||
+            serverData.characterClass === 'assassin'
+              ? serverData.characterClass
+              : characterClass;
+          const serverLocked = serverData.characterNameLocked === true;
+          const serverDisplayName =
+            serverLocked &&
+            typeof serverData.displayName === 'string' &&
+            serverData.displayName.length >= 1 &&
+            serverData.displayName.length <= 48
+              ? serverData.displayName
+              : guardedUpdatePayload.displayName;
+          const serverRev =
+            typeof serverData.saveRevision === 'number' && Number.isFinite(serverData.saveRevision)
+              ? Math.min(1_000_000_000, Math.max(0, Math.floor(serverData.saveRevision)))
+              : 0;
+          const nextRev =
+            serverRev >= resolvedRevision
+              ? Math.min(1_000_000_000, serverRev + 1)
+              : resolvedRevision;
+          resolvedRevision = nextRev;
+          healedPayload = {
+            ...guardedUpdatePayload,
+            ...cleanupPatch,
+            characterClass: serverClass,
+            displayName: serverDisplayName,
+            ...(serverLocked ? { characterNameLocked: true } : {}),
+            saveRevision: nextRev,
+          };
+        } catch (probeErr) {
+          if (probeErr instanceof Error && probeErr.message.includes('ไม่พบข้อมูลตัวละครในสล็อตนี้')) {
+            throw probeErr;
+          }
+          healedPayload = guardedUpdatePayload;
+        }
+        await writeSlot(healedPayload);
       } else {
         throw firstErr;
       }
     }
 
-    writeLocalCharacterSlot(uid, slotId, normalizedSave);
+    writeLocalCharacterSlot(uid, slotId, { ...normalizedSave, saveRevision: resolvedRevision });
+    return resolvedRevision;
   } catch (err) {
     if (err instanceof Error && err.message.includes('ไม่พบข้อมูลตัวละครในสล็อตนี้')) {
       throw err;
@@ -2849,6 +3107,612 @@ export async function deleteCharacterSlot(user: User, slotId: CharacterSlotId): 
   }
 }
 
+export async function isGuildNameAvailableInFirebase(
+  rawGuildName: string,
+): Promise<{ available: boolean; cleanName?: string; reason?: string }> {
+  const collapsed = rawGuildName.replace(/\s+/g, ' ').trim();
+  if (collapsed.length < 2) {
+    return { available: false, reason: 'กรุณาตั้งชื่อกิลด์อย่างน้อย 2 ตัวอักษร' };
+  }
+  if (collapsed.length > 24) {
+    return { available: false, reason: 'ชื่อกิลด์ต้องไม่เกิน 24 ตัวอักษร' };
+  }
+  const cleanName = sanitizeSafeCharacterName(collapsed, '', 24, { allowGm: false });
+  if (!cleanName || cleanName !== collapsed) {
+    return { available: false, reason: 'ชื่อกิลด์มีคำต้องห้ามหรือคำไม่เหมาะสม กรุณาตั้งชื่ออื่น' };
+  }
+  const activeUser = auth.currentUser;
+  if (!activeUser) {
+    return { available: true, cleanName };
+  }
+  const nameKey = encodeGuildNameKey(cleanName);
+  const namePath = `guildNames/${nameKey}`;
+  try {
+    if (USE_REALTIME_DATABASE && rtdb) {
+      const snap = await withFirestoreTimeout(rtdbGet(rtdbRef(rtdb, namePath)), 6000);
+      if (snap.exists()) {
+        return {
+          available: false,
+          cleanName,
+          reason: `ชื่อกิลด์ "${cleanName}" ถูกใช้งานแล้ว กรุณาตั้งชื่ออื่น`,
+        };
+      }
+      return { available: true, cleanName };
+    }
+    const snap = await withFirestoreTimeout(getDocFromServer(doc(db, 'guildNames', nameKey)), 6000);
+    if (snap.exists()) {
+      return {
+        available: false,
+        cleanName,
+        reason: `ชื่อกิลด์ "${cleanName}" ถูกใช้งานแล้ว กรุณาตั้งชื่ออื่น`,
+      };
+    }
+    return { available: true, cleanName };
+  } catch (err) {
+    if (isFirebasePermissionError(err)) {
+      handleFirestoreError(err, OperationType.GET, namePath);
+    }
+    // Allow fallback check via live WebSocket/API server when Firestore is temporarily offline
+    return { available: true, cleanName };
+  }
+}
+
+export async function reserveGuildNameInFirebase(
+  rawGuildName: string,
+  guildId: string,
+): Promise<{ ok: boolean; cleanName?: string; reason?: string; reservedInFirebase: boolean }> {
+  const collapsed = rawGuildName.replace(/\s+/g, ' ').trim();
+  if (collapsed.length < 2) {
+    return { ok: false, reason: 'กรุณาตั้งชื่อกิลด์อย่างน้อย 2 ตัวอักษร', reservedInFirebase: false };
+  }
+  if (collapsed.length > 24) {
+    return { ok: false, reason: 'ชื่อกิลด์ต้องไม่เกิน 24 ตัวอักษร', reservedInFirebase: false };
+  }
+  const cleanName = sanitizeSafeCharacterName(collapsed, '', 24, { allowGm: false });
+  if (!cleanName || cleanName !== collapsed) {
+    return { ok: false, reason: 'ชื่อกิลด์มีคำต้องห้ามหรือคำไม่เหมาะสม กรุณาตั้งชื่ออื่น', reservedInFirebase: false };
+  }
+
+  const activeUser = auth.currentUser;
+  if (!activeUser || !MAP_ID_PATTERN.test(activeUser.uid)) {
+    return { ok: true, cleanName, reservedInFirebase: false };
+  }
+
+  const uid = activeUser.uid;
+  const normalizedName = normalizeGuildName(cleanName);
+  const nameKey = encodeGuildNameKey(cleanName);
+  const namePath = `guildNames/${nameKey}`;
+
+  try {
+    if (USE_REALTIME_DATABASE && rtdb) {
+      const snap = await withFirestoreTimeout(rtdbGet(rtdbRef(rtdb, namePath)), 6000);
+      if (snap.exists()) {
+        const existingData = snap.val() as { ownerUid?: string; guildId?: string } | null;
+        if (!existingData || existingData.ownerUid !== uid || existingData.guildId !== guildId) {
+          return {
+            ok: false,
+            cleanName,
+            reason: `ชื่อกิลด์ "${cleanName}" ถูกใช้งานแล้ว กรุณาตั้งชื่ออื่น`,
+            reservedInFirebase: false,
+          };
+        }
+      }
+      await withFirestoreTimeout(
+        rtdbSet(rtdbRef(rtdb, namePath), {
+          ownerUid: uid,
+          guildId,
+          guildName: cleanName,
+          normalizedName,
+          createdAt: rtdbServerTimestamp(),
+          updatedAt: rtdbServerTimestamp(),
+        }),
+        6000,
+      );
+      return { ok: true, cleanName, reservedInFirebase: true };
+    }
+
+    const nameRef = doc(db, 'guildNames', nameKey);
+    await withFirestoreTimeout(
+      runTransaction(db, async (tx) => {
+        const snap = await tx.get(nameRef);
+        if (snap.exists()) {
+          const existingData = snap.data() as { ownerUid?: string; guildId?: string } | undefined;
+          if (existingData?.ownerUid === uid && existingData?.guildId === guildId) {
+            tx.update(nameRef, {
+              guildId,
+              guildName: cleanName,
+              updatedAt: serverTimestamp(),
+            });
+            return;
+          }
+          throw new Error(`ชื่อกิลด์ "${cleanName}" ถูกใช้งานแล้ว กรุณาตั้งชื่ออื่น`);
+        }
+        tx.set(nameRef, {
+          ownerUid: uid,
+          guildId,
+          guildName: cleanName,
+          normalizedName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }),
+      8000,
+    );
+    return { ok: true, cleanName, reservedInFirebase: true };
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('ถูกใช้งานแล้ว')) {
+      return { ok: false, cleanName, reason: err.message, reservedInFirebase: false };
+    }
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code: unknown }).code).toLowerCase()
+        : '';
+    if (code.includes('already-exists')) {
+      return {
+        ok: false,
+        cleanName,
+        reason: `ชื่อกิลด์ "${cleanName}" ถูกใช้งานแล้ว กรุณาตั้งชื่ออื่น`,
+        reservedInFirebase: false,
+      };
+    }
+    if (isFirebasePermissionError(err)) {
+      // Check if another user owns the lock (concurrent race where Firestore denied update)
+      try {
+        const checkSnap = await withFirestoreTimeout(getDocFromServer(doc(db, 'guildNames', nameKey)), 5000);
+        if (checkSnap.exists()) {
+          const data = checkSnap.data() as { ownerUid?: string; guildId?: string } | undefined;
+          if (data?.ownerUid !== uid || data?.guildId !== guildId) {
+            return {
+              ok: false,
+              cleanName,
+              reason: `ชื่อกิลด์ "${cleanName}" ถูกใช้งานแล้ว กรุณาตั้งชื่ออื่น`,
+              reservedInFirebase: false,
+            };
+          }
+        }
+      } catch {
+        // Fall through to structured permission error reporting
+      }
+      handleFirestoreError(err, OperationType.WRITE, namePath);
+    }
+    // Network/timeout fallback: allow multiplayer server to arbitrate
+    return { ok: true, cleanName, reservedInFirebase: false };
+  }
+}
+
+export async function releaseGuildNameInFirebase(rawGuildName: string): Promise<void> {
+  const activeUser = auth.currentUser;
+  if (!activeUser || !MAP_ID_PATTERN.test(activeUser.uid)) return;
+  const normalized = normalizeGuildName(rawGuildName);
+  if (!normalized || normalized.length < 2) return;
+  const nameKey = encodeGuildNameKey(normalized);
+  const namePath = `guildNames/${nameKey}`;
+
+  try {
+    if (USE_REALTIME_DATABASE && rtdb) {
+      const snap = await withFirestoreTimeout(rtdbGet(rtdbRef(rtdb, namePath)), 6000);
+      if (snap.exists()) {
+        const data = snap.val() as { ownerUid?: string } | null;
+        if (data?.ownerUid === activeUser.uid) {
+          await withFirestoreTimeout(rtdbRemove(rtdbRef(rtdb, namePath)), 6000);
+        }
+      }
+      return;
+    }
+
+    const nameRef = doc(db, 'guildNames', nameKey);
+    const snap = await withFirestoreTimeout(getDocFromServer(nameRef), 6000);
+    if (snap.exists()) {
+      const data = snap.data() as { ownerUid?: string } | undefined;
+      if (data?.ownerUid === activeUser.uid) {
+        await withFirestoreTimeout(deleteDoc(nameRef), 6000);
+      }
+    }
+  } catch (err) {
+    if (isFirebasePermissionError(err)) {
+      handleFirestoreError(err, OperationType.DELETE, namePath);
+    }
+    // Ignore offline/not-found errors when releasing lock
+  }
+}
+
+function sanitizeGuildMemberForDoc(raw: Partial<GuildMemberInfo>): GuildMemberInfo | null {
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 48) : '';
+  if (!name) return null;
+  const uid = sanitizeGuildIdField(raw.uid);
+  const slotId = sanitizeSlotId(raw.slotId);
+  const role: GuildRole =
+    raw.role === 'leader' || raw.role === 'vice_leader' ? raw.role : 'member';
+  const characterClass: CharacterClass | undefined =
+    raw.characterClass === 'elf' ||
+    raw.characterClass === 'mage' ||
+    raw.characterClass === 'assassin' ||
+    raw.characterClass === 'knight'
+      ? raw.characterClass
+      : undefined;
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 128) : 'local',
+    ...(uid ? { uid } : {}),
+    ...(slotId ? { slotId } : {}),
+    name,
+    level: clampInt(raw.level, 1, 1, MAX_PLAYER_LEVEL),
+    ...(characterClass ? { characterClass } : {}),
+    role,
+    online: Boolean(raw.online),
+    contributedPoints: clampInt(raw.contributedPoints, 0, 0, 100000000),
+  };
+}
+
+function parseTimestampMillis(val: unknown, fallback = Date.now()): number {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (
+    typeof val === 'object' &&
+    val !== null &&
+    'toMillis' in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    const ms = (val as { toMillis: () => number }).toMillis();
+    if (typeof ms === 'number' && Number.isFinite(ms)) return ms;
+  }
+  return fallback;
+}
+
+function hydrateGuildDoc(
+  guildId: string,
+  raw: Record<string, unknown>,
+  activeUid?: string,
+): GuildState | null {
+  const name = sanitizeGuildNameField(raw.name).slice(0, 48);
+  if (name.length < 2) return null;
+  const leaderUid = sanitizeGuildIdField(raw.leaderUid);
+  const leaderName =
+    typeof raw.leaderName === 'string' && raw.leaderName.trim()
+      ? raw.leaderName.trim().slice(0, 48)
+      : 'Leader';
+  const members = (Array.isArray(raw.members) ? raw.members : [])
+    .slice(0, MAX_GUILD_MEMBERS)
+    .map((m) => sanitizeGuildMemberForDoc(m as Partial<GuildMemberInfo>))
+    .filter((m): m is GuildMemberInfo => Boolean(m));
+  if (members.length === 0) return null;
+  const leaderMember =
+    members.find((m) => m.role === 'leader') ??
+    members.find((m) => leaderUid && m.uid === leaderUid) ??
+    members[0];
+  const points = clampInt(raw.points, 0, 0, 10000000);
+  const totalPoints = Math.max(points, clampInt(raw.totalPoints, points, 0, 100000000));
+  const pendingInviteUids = Array.isArray(raw.pendingInviteUids)
+    ? Array.from(
+        new Set(
+          raw.pendingInviteUids
+            .map((u) => sanitizeGuildIdField(u))
+            .filter((u) => u.length > 0),
+        ),
+      ).slice(0, MAX_GUILD_MEMBERS)
+    : [];
+  const selfMember = activeUid ? members.find((m) => m.uid === activeUid) : undefined;
+  const resolvedRole: GuildRole =
+    leaderUid && activeUid && leaderUid === activeUid
+      ? 'leader'
+      : selfMember?.role ?? 'member';
+
+  return {
+    id: guildId,
+    name,
+    leaderId: leaderMember?.id || 'local',
+    ...(leaderUid ? { leaderUid } : {}),
+    leaderName,
+    createdAt: parseTimestampMillis(raw.createdAt, Date.now()),
+    level: clampGuildLevel(typeof raw.level === 'number' ? raw.level : 1),
+    points,
+    totalPoints,
+    members,
+    pendingInviteUids,
+    role: resolvedRole,
+  };
+}
+
+export async function saveGuildToFirebase(guild: GuildState): Promise<void> {
+  const activeUser = auth.currentUser;
+  if (!activeUser || !MAP_ID_PATTERN.test(activeUser.uid)) return;
+  const guildId = sanitizeGuildIdField(guild?.id);
+  if (!guildId) return;
+
+  const cleanName = sanitizeGuildNameField(guild.name);
+  const normalizedName = normalizeGuildName(cleanName);
+  if (cleanName.length < 2 || normalizedName.length < 2) return;
+
+  const uid = activeUser.uid;
+  const cleanMembers = (Array.isArray(guild.members) ? guild.members : [])
+    .slice(0, MAX_GUILD_MEMBERS)
+    .map((m) => sanitizeGuildMemberForDoc(m))
+    .filter((m): m is GuildMemberInfo => Boolean(m));
+  if (cleanMembers.length === 0) return;
+
+  const leaderMember = cleanMembers.find((m) => m.role === 'leader');
+  const resolvedLeaderUid =
+    sanitizeGuildIdField(guild.leaderUid) ||
+    sanitizeGuildIdField(leaderMember?.uid) ||
+    (guild.role === 'leader' ? uid : '');
+  if (!resolvedLeaderUid) return;
+
+  if (leaderMember && !leaderMember.uid) {
+    leaderMember.uid = resolvedLeaderUid;
+  }
+
+  const leaderName =
+    (typeof guild.leaderName === 'string' && guild.leaderName.trim()) ||
+    leaderMember?.name ||
+    'Leader';
+  const cleanLeaderName = leaderName.trim().slice(0, 48);
+
+  const memberUidSet = new Set<string>([resolvedLeaderUid]);
+  for (const m of cleanMembers) {
+    if (m.uid && MAP_ID_PATTERN.test(m.uid)) {
+      memberUidSet.add(m.uid);
+    }
+  }
+  const memberUids = Array.from(memberUidSet).slice(0, MAX_GUILD_MEMBERS);
+
+  const pendingInviteUids = Array.isArray(guild.pendingInviteUids)
+    ? Array.from(
+        new Set(
+          guild.pendingInviteUids
+            .map((u) => sanitizeGuildIdField(u))
+            .filter((u) => u.length > 0),
+        ),
+      ).slice(0, MAX_GUILD_MEMBERS)
+    : [];
+
+  const level = clampGuildLevel(guild.level);
+  const points = clampInt(guild.points, 0, 0, 10000000);
+  const totalPoints = Math.max(points, clampInt(guild.totalPoints, points, 0, 100000000));
+  const guildPath = `guilds/${guildId}`;
+
+  try {
+    if (USE_REALTIME_DATABASE && rtdb) {
+      const snap = await withFirestoreTimeout(rtdbGet(rtdbRef(rtdb, guildPath)), 6000);
+      const prevCreatedAt = snap.exists()
+        ? ((snap.val() as { createdAt?: unknown })?.createdAt ?? rtdbServerTimestamp())
+        : rtdbServerTimestamp();
+      await withFirestoreTimeout(
+        rtdbSet(rtdbRef(rtdb, guildPath), {
+          id: guildId,
+          name: cleanName,
+          normalizedName,
+          leaderUid: resolvedLeaderUid,
+          leaderName: cleanLeaderName,
+          level,
+          points,
+          totalPoints,
+          memberUids,
+          pendingInviteUids,
+          members: cleanMembers,
+          createdAt: prevCreatedAt,
+          updatedAt: rtdbServerTimestamp(),
+        }),
+        8000,
+      );
+      return;
+    }
+
+    const guildRef = doc(db, 'guilds', guildId);
+    const snap = await withFirestoreTimeout(getDocFromServer(guildRef), 6000);
+    if (!snap.exists()) {
+      if (resolvedLeaderUid !== uid) {
+        return;
+      }
+      await withFirestoreTimeout(
+        setDoc(guildRef, {
+          id: guildId,
+          name: cleanName,
+          normalizedName,
+          leaderUid: resolvedLeaderUid,
+          leaderName: cleanLeaderName,
+          level,
+          points,
+          totalPoints,
+          memberUids,
+          pendingInviteUids,
+          members: cleanMembers,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+        8000,
+      );
+      return;
+    }
+
+    const existingData = snap.data() as Record<string, unknown>;
+    const existingLeaderUid = sanitizeGuildIdField(existingData.leaderUid);
+    const existingMemberUids = Array.isArray(existingData.memberUids)
+      ? existingData.memberUids.map((u) => sanitizeGuildIdField(u)).filter((u) => u.length > 0)
+      : [];
+    const existingPendingUids = Array.isArray(existingData.pendingInviteUids)
+      ? existingData.pendingInviteUids.map((u) => sanitizeGuildIdField(u)).filter((u) => u.length > 0)
+      : [];
+
+    const isLeader = existingLeaderUid === uid;
+    const isExistingMember = existingMemberUids.includes(uid);
+    const isInvitedJoiner = existingPendingUids.includes(uid);
+    if (!isLeader && !isExistingMember && !isInvitedJoiner) {
+      return;
+    }
+
+    if (isLeader) {
+      await withFirestoreTimeout(
+        updateDoc(guildRef, {
+          name: cleanName,
+          normalizedName,
+          leaderName: cleanLeaderName,
+          level,
+          points,
+          totalPoints,
+          memberUids,
+          pendingInviteUids,
+          members: cleanMembers,
+          updatedAt: serverTimestamp(),
+        }),
+        8000,
+      );
+    } else if (isExistingMember) {
+      await withFirestoreTimeout(
+        updateDoc(guildRef, {
+          leaderName: cleanLeaderName,
+          level,
+          points,
+          totalPoints,
+          memberUids,
+          pendingInviteUids,
+          members: cleanMembers,
+          updatedAt: serverTimestamp(),
+        }),
+        8000,
+      );
+    } else {
+      await withFirestoreTimeout(
+        updateDoc(guildRef, {
+          memberUids,
+          pendingInviteUids,
+          members: cleanMembers,
+          updatedAt: serverTimestamp(),
+        }),
+        8000,
+      );
+    }
+  } catch (err) {
+    if (isFirebasePermissionError(err)) {
+      handleFirestoreError(err, OperationType.WRITE, guildPath);
+    }
+    console.warn('saveGuildToFirebase warning:', err);
+  }
+}
+
+export async function loadGuildFromFirebase(guildIdRaw: string): Promise<GuildState | null> {
+  const activeUser = auth.currentUser;
+  const guildId = sanitizeGuildIdField(guildIdRaw);
+  if (!activeUser || !guildId) return null;
+  const guildPath = `guilds/${guildId}`;
+
+  try {
+    if (USE_REALTIME_DATABASE && rtdb) {
+      const snap = await withFirestoreTimeout(rtdbGet(rtdbRef(rtdb, guildPath)), 6000);
+      if (!snap.exists()) return null;
+      return hydrateGuildDoc(guildId, snap.val() as Record<string, unknown>, activeUser.uid);
+    }
+
+    const snap = await withFirestoreTimeout(getDocFromServer(doc(db, 'guilds', guildId)), 6000);
+    if (!snap.exists()) return null;
+    return hydrateGuildDoc(guildId, snap.data() as Record<string, unknown>, activeUser.uid);
+  } catch (err) {
+    if (isFirebasePermissionError(err)) {
+      handleFirestoreError(err, OperationType.GET, guildPath);
+    }
+    console.warn('loadGuildFromFirebase warning:', err);
+    return null;
+  }
+}
+
+export async function deleteGuildInFirebase(guildIdRaw: string, rawGuildName?: string): Promise<void> {
+  const activeUser = auth.currentUser;
+  const guildId = sanitizeGuildIdField(guildIdRaw);
+  if (rawGuildName) {
+    await releaseGuildNameInFirebase(rawGuildName);
+  }
+  if (!activeUser || !guildId) return;
+  const guildPath = `guilds/${guildId}`;
+
+  try {
+    if (USE_REALTIME_DATABASE && rtdb) {
+      const snap = await withFirestoreTimeout(rtdbGet(rtdbRef(rtdb, guildPath)), 6000);
+      if (snap.exists()) {
+        const data = snap.val() as { leaderUid?: string } | null;
+        if (data?.leaderUid === activeUser.uid) {
+          await withFirestoreTimeout(rtdbRemove(rtdbRef(rtdb, guildPath)), 6000);
+        }
+      }
+      return;
+    }
+
+    const guildRef = doc(db, 'guilds', guildId);
+    const snap = await withFirestoreTimeout(getDocFromServer(guildRef), 6000);
+    if (snap.exists()) {
+      const data = snap.data() as { leaderUid?: string } | undefined;
+      if (data?.leaderUid === activeUser.uid) {
+        await withFirestoreTimeout(deleteDoc(guildRef), 6000);
+      }
+    }
+  } catch (err) {
+    if (isFirebasePermissionError(err)) {
+      handleFirestoreError(err, OperationType.DELETE, guildPath);
+    }
+    console.warn('deleteGuildInFirebase warning:', err);
+  }
+}
+
+export async function leaveGuildInFirebase(
+  guildIdRaw: string,
+  uidRaw: string,
+  slotId?: CharacterSlotId,
+  characterName?: string,
+): Promise<void> {
+  const activeUser = auth.currentUser;
+  const guildId = sanitizeGuildIdField(guildIdRaw);
+  const uid = sanitizeGuildIdField(uidRaw);
+  if (!activeUser || !guildId || !uid || activeUser.uid !== uid) return;
+
+  const loaded = await loadGuildFromFirebase(guildId);
+  if (!loaded) return;
+
+  const matchesLeavingMember = (m: GuildMemberInfo): boolean => {
+    if (m.uid && m.uid === uid) {
+      if (slotId && m.slotId) return m.slotId === slotId;
+      if (characterName && m.name) return m.name === characterName;
+      return true;
+    }
+    return Boolean(characterName && m.name === characterName);
+  };
+
+  const leavingMember = loaded.members.find((m) => matchesLeavingMember(m));
+  if (loaded.leaderUid === uid && (!leavingMember || leavingMember.role === 'leader')) {
+    await deleteGuildInFirebase(guildId, loaded.name);
+    return;
+  }
+
+  const remainingMembers = loaded.members.filter((m) => !matchesLeavingMember(m));
+  if (remainingMembers.length === 0) {
+    await deleteGuildInFirebase(guildId, loaded.name);
+    return;
+  }
+
+  const leaderUid = loaded.leaderUid || '';
+  const memberUidSet = new Set<string>(leaderUid ? [leaderUid] : []);
+  for (const m of remainingMembers) {
+    if (m.uid && MAP_ID_PATTERN.test(m.uid)) {
+      memberUidSet.add(m.uid);
+    }
+  }
+  const guildPath = `guilds/${guildId}`;
+  try {
+    if (USE_REALTIME_DATABASE && rtdb) {
+      await saveGuildToFirebase({ ...loaded, members: remainingMembers });
+      return;
+    }
+    await withFirestoreTimeout(
+      updateDoc(doc(db, 'guilds', guildId), {
+        members: remainingMembers,
+        memberUids: Array.from(memberUidSet).slice(0, MAX_GUILD_MEMBERS),
+        updatedAt: serverTimestamp(),
+      }),
+      8000,
+    );
+  } catch (err) {
+    if (isFirebasePermissionError(err)) {
+      handleFirestoreError(err, OperationType.WRITE, guildPath);
+    }
+    console.warn('leaveGuildInFirebase warning:', err);
+  }
+}
+
 export async function preloadUiAndMediaAssets(
   onProgress?: (pct: number, label: string, done?: number, total?: number) => void,
   forceReload = false,
@@ -2874,3 +3738,71 @@ export async function preloadUiAndMediaAssets(
 
   await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()));
 }
+
+function summarizeTradeOfferItems(offer: TradeOfferPayload): string[] {
+  const out: string[] = [];
+  for (const c of offer.consumables) {
+    if (out.length >= 12) break;
+    const meta = TRADABLE_CONSUMABLE_MAP.get(c.key);
+    const label = meta ? meta.nameTh : c.key;
+    out.push(`${label} x${Math.max(1, Math.floor(c.qty))}`.slice(0, 96));
+  }
+  for (const g of offer.gearItems) {
+    if (out.length >= 12) break;
+    const setName = ARMOR_SET_DEFS[g.tier]?.shortName ?? g.tier;
+    const pieceName = PIECE_SLOT_LABEL_TH[g.piece] ?? g.piece;
+    const plusStr = g.upgradeLevel > 0 ? ` +${g.upgradeLevel}` : '';
+    const optStr = g.specialOptions && g.specialOptions.length > 0 ? ` [${g.specialOptions.length}opt]` : '';
+    out.push(`${pieceName}${plusStr} (${setName})${optStr} x${Math.max(1, Math.floor(g.qty))}`.slice(0, 96));
+  }
+  return out;
+}
+
+export async function saveTradeReceipt(
+  user: User,
+  selfCharName: string,
+  receipt: TradeCompletePayload,
+): Promise<void> {
+  if (!receipt.isInitiator) return;
+  if (USE_REALTIME_DATABASE && rtdb) return;
+
+  const activeUser = auth.currentUser && auth.currentUser.uid === user.uid ? auth.currentUser : user;
+  if (!activeUser) return;
+  if (
+    !MAP_ID_PATTERN.test(receipt.tradeId) ||
+    !MAP_ID_PATTERN.test(activeUser.uid) ||
+    !MAP_ID_PATTERN.test(receipt.partnerUid)
+  ) {
+    return;
+  }
+
+  const partyAName = sanitizeSafeCharacterName(selfCharName, 'Knight', 48, {
+    allowGm: isSuperGmEmail(activeUser.email),
+  });
+  const partyBName = sanitizeSafeCharacterName(receipt.partnerName, 'Knight', 48, { allowGm: true });
+  const tradePath = `trades/${receipt.tradeId}`;
+
+  const payload = {
+    tradeId: receipt.tradeId,
+    partyAUid: activeUser.uid,
+    partyAName,
+    partyAGold: clampInt(receipt.removed.gold, 0, 0, TRADE_GOLD_CAP),
+    partyAItems: summarizeTradeOfferItems(receipt.removed),
+    partyBUid: receipt.partnerUid,
+    partyBName,
+    partyBGold: clampInt(receipt.received.gold, 0, 0, TRADE_GOLD_CAP),
+    partyBItems: summarizeTradeOfferItems(receipt.received),
+    completedAt: Math.max(1, Math.floor(receipt.completedAt)),
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await withFirestoreTimeout(setDoc(doc(db, 'trades', receipt.tradeId), payload), 8000);
+  } catch (err) {
+    if (isFirebasePermissionError(err)) {
+      handleFirestoreError(err, OperationType.CREATE, tradePath);
+    }
+    console.warn('saveTradeReceipt warning:', err);
+  }
+}
+

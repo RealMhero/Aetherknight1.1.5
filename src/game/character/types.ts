@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SkillKitId, SkillSlot } from '../skills';
 
 export type CharacterLocomotionState = 'idle' | 'walk' | 'run';
-export type WeaponMode = 'sword' | 'bow' | 'orb';
+export type WeaponMode = 'sword' | 'bow' | 'orb' | 'dagger';
 
 export interface AttackImpactEvent {
   worldOrigin: THREE.Vector3;
@@ -76,6 +76,12 @@ export interface CharacterRig {
   leftSeraphOrbMount: THREE.Group;
   orbTipAuraGroup: THREE.Group;
   leftOrbTipAuraGroup: THREE.Group;
+  daggerGroup: THREE.Group;
+  leftDaggerGroup: THREE.Group;
+  wolfClawRightGroup: THREE.Group;
+  wolfClawLeftGroup: THREE.Group;
+  wolfShadowAuraGroup: THREE.Group;
+  wolfShadowElectricGroup: THREE.Group;
   slashTrailMesh: THREE.Mesh;
   leftSlashTrailMesh: THREE.Mesh;
   bashTrailMesh: THREE.Mesh;
@@ -98,6 +104,8 @@ export interface CharacterRig {
   upgradeBowDefaultAura: THREE.Group;
   upgradeOrbAuraGroup: THREE.Group;
   leftUpgradeOrbAuraGroup: THREE.Group;
+  upgradeDaggerAuraGroup: THREE.Group;
+  leftUpgradeDaggerAuraGroup: THREE.Group;
   handLightningRightGroup: THREE.Group;
   handLightningLeftGroup: THREE.Group;
   orbHandLightningRightGroup: THREE.Group;
@@ -109,6 +117,8 @@ export interface CharacterRig {
   bowUpgradeMist: THREE.Points;
   baseOrbLightningGroup: THREE.Group;
   leftBaseOrbLightningGroup: THREE.Group;
+  baseDaggerLightningGroup: THREE.Group;
+  leftBaseDaggerLightningGroup: THREE.Group;
   butterflyRoot: THREE.Group;
   butterflyMotion: THREE.Group;
   butterflyLeftWing: THREE.Group;
@@ -180,6 +190,8 @@ export interface CharacterBuildResult {
   leftSeraphicOrbMeshes: THREE.Object3D[];
   seraphicProceduralOrbMeshes: THREE.Object3D[];
   leftSeraphicProceduralOrbMeshes: THREE.Object3D[];
+  baseDaggerMeshes: THREE.Object3D[];
+  leftBaseDaggerMeshes: THREE.Object3D[];
   lightningRibbons: LightningRibbonSlot[];
   circleLightningRibbons: CircleLightningSlot[];
   handLightningRightSlots: CircleLightningSlot[];
@@ -193,11 +205,15 @@ export interface CharacterBuildResult {
   leftBaseOrbLightningSlots: CircleLightningSlot[];
   seraphOrbLightningSlots: CircleLightningSlot[];
   leftSeraphOrbLightningSlots: CircleLightningSlot[];
+  baseDaggerLightningSlots: LightningRibbonSlot[];
+  leftBaseDaggerLightningSlots: LightningRibbonSlot[];
+  wolfShadowElectricSlots: BodyElectricSlot[];
   bodyElectricSlots: BodyElectricSlot[];
   bladeAuraMat: THREE.ShaderMaterial;
   upgradeSwordAuraMat: THREE.ShaderMaterial;
   upgradeBowAuraMat: THREE.ShaderMaterial;
   upgradeOrbAuraMat: THREE.ShaderMaterial;
+  upgradeDaggerAuraMat: THREE.ShaderMaterial;
   gripRingMat: THREE.ShaderMaterial;
   baseBowRingMat: THREE.ShaderMaterial;
   baseOrbRingMat: THREE.ShaderMaterial;

@@ -1,4 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import {
+  ASSASSIN_SKILL_SHEET_URL,
+  ASSASSIN_WOLF_SKILL_SHEET_URL,
+} from '../config/assetManifest';
 import type { ArmorSetTier } from '../game/progression';
 
 export const DUAL_SWORDS_SKILL_SHEET_URL =
@@ -418,6 +422,32 @@ export function getMageSeraphSkillIconSpec(slotIndex: number): SpriteIconSpec {
   return getMageOrbSkillIconSpec(MAGE_SERAPH_ICON_MAP[clamped] ?? 8);
 }
 
+export function getAssassinSkillIconSpec(slotIndex: number): SpriteIconSpec {
+  const clamped = Math.max(0, Math.min(8, Math.floor(slotIndex)));
+  return {
+    sheetUrl: ASSASSIN_SKILL_SHEET_URL,
+    cols: 3,
+    rows: 3,
+    index: clamped,
+    bgMode: 'dark',
+    padRatio: 0.02,
+    insetCropRatio: 0.04,
+  };
+}
+
+export function getAssassinWolfSkillIconSpec(slotIndex: number): SpriteIconSpec {
+  const clamped = Math.max(0, Math.min(3, Math.floor(slotIndex)));
+  return {
+    sheetUrl: ASSASSIN_WOLF_SKILL_SHEET_URL,
+    cols: 2,
+    rows: 2,
+    index: clamped,
+    bgMode: 'dark',
+    padRatio: 0.02,
+    insetCropRatio: 0.04,
+  };
+}
+
 const ELF_PIECE_INDEX: Record<'helm' | 'armor' | 'arms' | 'boots', number> = {
   helm: 0,
   armor: 1,
@@ -537,6 +567,8 @@ export function preloadCustomIconSheets(): void {
   void sliceAndCleanSheet(getElfBowSkillIconSpec(0)).catch(() => {});
   void sliceAndCleanSheet(getSeraphSkillIconSpec(0)).catch(() => {});
   void sliceAndCleanSheet(getMageOrbSkillIconSpec(0)).catch(() => {});
+  void sliceAndCleanSheet(getAssassinSkillIconSpec(0)).catch(() => {});
+  void sliceAndCleanSheet(getAssassinWolfSkillIconSpec(0)).catch(() => {});
   for (const tier of ['lv1', 'lv10', 'lv20', 'lv30', 'lv40', 'lv50'] as const) {
     void sliceAndCleanSheet(getElfPieceIconSpec('armor', tier)).catch(() => {});
     void sliceAndCleanSheet(getMagePieceIconSpec('armor', tier)).catch(() => {});

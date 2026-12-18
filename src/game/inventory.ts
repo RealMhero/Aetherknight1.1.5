@@ -146,6 +146,7 @@ export const PIECE_SLOT_LABEL_TH: Record<GearPieceSlot, string> = {
   sword: 'ดาบคู่',
   bow: 'คันธนู',
   orb: 'คฑาเวท',
+  dagger: 'กริชคู่',
 };
 
 export const SET_PIECE_NAMES_TH: Record<ArmorSetTier, Record<GearPieceSlot, string>> = {
@@ -159,6 +160,7 @@ export const SET_PIECE_NAMES_TH: Record<ArmorSetTier, Record<GearPieceSlot, stri
     sword: 'ดาบคู่ฝึกหัด (Lv.1)',
     bow: 'ธนูไม้ฝึกหัด (Lv.1)',
     orb: 'คฑาเวทฝึกหัด (Lv.1)',
+    dagger: 'กริชคู่เงาฝึกหัด (Lv.1)',
   },
   lv10: {
     helm: 'หมวกเหล็กกล้ารุ่งอรุณ (Lv.10)',
@@ -170,6 +172,7 @@ export const SET_PIECE_NAMES_TH: Record<ArmorSetTier, Record<GearPieceSlot, stri
     sword: 'ดาบคู่เหล็กกล้า (Lv.10)',
     bow: 'ธนูเหล็กกล้า (Lv.10)',
     orb: 'คฑาสายฟ้ารุ่งอรุณ (Lv.10)',
+    dagger: 'กริชคู่เหล็กทมิฬ (Lv.10)',
   },
   lv20: {
     helm: 'หมวกองครักษ์ราชันย์ (Lv.20)',
@@ -181,6 +184,7 @@ export const SET_PIECE_NAMES_TH: Record<ArmorSetTier, Record<GearPieceSlot, stri
     sword: 'ดาบคู่องครักษ์ราชันย์ (Lv.20)',
     bow: 'ธนูทองคำราชันย์ (Lv.20)',
     orb: 'คฑาเวทอเวจีราชันย์ (Lv.20)',
+    dagger: 'กริชคู่เขี้ยวโลหิต (Lv.20)',
   },
   lv30: {
     helm: 'หมวกขุนพลปีกแสง (Lv.30)',
@@ -192,6 +196,7 @@ export const SET_PIECE_NAMES_TH: Record<ArmorSetTier, Record<GearPieceSlot, stri
     sword: 'ดาบคู่ปีกแสง (Lv.30)',
     bow: 'ธนูปีกแสง (Lv.30)',
     orb: 'คฑาพายุอัสนี (Lv.30)',
+    dagger: 'กริชคู่หมาป่าจันทรา (Lv.30)',
   },
   lv40: {
     helm: 'หมวกมหาอัศวินสวรรค์ (Lv.40)',
@@ -203,6 +208,7 @@ export const SET_PIECE_NAMES_TH: Record<ArmorSetTier, Record<GearPieceSlot, stri
     sword: 'ดาบคู่ศักดิ์สิทธิ์สวรรค์ (Lv.40)',
     bow: 'ธนูเทพสวรรค์ (Lv.40)',
     orb: 'คฑาจักรพรรดิดารา (Lv.40)',
+    dagger: 'กริชคู่สุริยุปราคา (Lv.40)',
   },
   lv50: {
     helm: 'มงกุฎเทพเซราฟิม (Lv.50)',
@@ -214,6 +220,7 @@ export const SET_PIECE_NAMES_TH: Record<ArmorSetTier, Record<GearPieceSlot, stri
     sword: 'มหาดาบคู่เซราฟิมนิรันดร์ (Lv.50)',
     bow: 'มหาธนูเซราฟิมนิรันดร์ (Lv.50)',
     orb: 'มหาคฑาเซราฟิมนิรันดร์ (Lv.50)',
+    dagger: 'มหากริชคู่ราชันย์เงา (Lv.50)',
   },
 };
 
@@ -262,10 +269,10 @@ const RARITY_BY_TIER: Record<ArmorSetTier, 'common' | 'rare' | 'epic' | 'legenda
 };
 
 const BUY_PIECE_GOLD_BY_TIER: Partial<Record<ArmorSetTier, Record<GearPieceSlot, number>>> = {
-  lv1: { helm: 120, armor: 180, arms: 110, boots: 120, ring: 140, neck: 150, sword: 160, bow: 160, orb: 160 },
-  lv10: { helm: 360, armor: 540, arms: 320, boots: 350, ring: 420, neck: 440, sword: 480, bow: 480, orb: 480 },
-  lv20: { helm: 850, armor: 1280, arms: 760, boots: 820, ring: 960, neck: 1020, sword: 1150, bow: 1150, orb: 1150 },
-  lv30: { helm: 1950, armor: 2800, arms: 1750, boots: 1880, ring: 2200, neck: 2350, sword: 2600, bow: 2600, orb: 2600 },
+  lv1: { helm: 120, armor: 180, arms: 110, boots: 120, ring: 140, neck: 150, sword: 160, bow: 160, orb: 160, dagger: 160 },
+  lv10: { helm: 360, armor: 540, arms: 320, boots: 350, ring: 420, neck: 440, sword: 480, bow: 480, orb: 480, dagger: 480 },
+  lv20: { helm: 850, armor: 1280, arms: 760, boots: 820, ring: 960, neck: 1020, sword: 1150, bow: 1150, orb: 1150, dagger: 1150 },
+  lv30: { helm: 1950, armor: 2800, arms: 1750, boots: 1880, ring: 2200, neck: 2350, sword: 2600, bow: 2600, orb: 2600, dagger: 2600 },
 };
 
 const SELL_PIECE_GOLD_BY_TIER: Record<ArmorSetTier, number> = {
@@ -287,6 +294,7 @@ const PIECE_EFFECT_TH: Record<GearPieceSlot, string> = {
   sword: 'เพิ่มพลังโจมตีสายดาบคู่ (อาวุธประจำอาชีพ Royal Knight)',
   bow: 'เพิ่มพลังโจมตีสายธนู (อาวุธประจำอาชีพ Elf Archer)',
   orb: 'เพิ่มพลังโจมตีเวทมนตร์สายฟ้า (อาวุธประจำอาชีพ Mage)',
+  dagger: 'เพิ่มพลังโจมตีและคริติคอลสายสังหาร (อาวุธประจำอาชีพ Assassin)',
 };
 
 const GENERATED_PIECE_DEFS: Record<GearPieceItemId, BagItemDef> = {} as Record<GearPieceItemId, BagItemDef>;
@@ -504,7 +512,7 @@ export const BAG_ITEM_DEFS: Record<BagItemId, BagItemDef> = {
     id: 'set_lv1',
     nameTh: 'เซ็ตชุดอัศวินฝึกหัด (Lv.1)',
     category: 'equipment',
-    shortEffect: 'Lv.1+ · กดใส่ครบเซ็ต setlv1 (+60 HP, +6 DEF)',
+    shortEffect: 'Lv.1+ · กดใส่ครบเซ็ต setlv1 (+65 HP, +7 DEF, ATK x1.06)',
     rarity: 'common',
     buyGold: 620,
     sellGold: 120,
@@ -514,7 +522,7 @@ export const BAG_ITEM_DEFS: Record<BagItemId, BagItemDef> = {
     id: 'set_lv10',
     nameTh: 'เซ็ตเหล็กกล้ารุ่งอรุณ (Lv.10)',
     category: 'equipment',
-    shortEffect: 'Lv.10+ · กดใส่ครบเซ็ต setlv10 (+150 HP, ATK x1.15)',
+    shortEffect: 'Lv.10+ · กดใส่ครบเซ็ต setlv10 (+160 HP, +16 DEF, ATK x1.15)',
     rarity: 'rare',
     buyGold: 1950,
     sellGold: 360,
@@ -524,7 +532,7 @@ export const BAG_ITEM_DEFS: Record<BagItemId, BagItemDef> = {
     id: 'set_lv20',
     nameTh: 'เซ็ตองครักษ์ราชันย์ (Lv.20)',
     category: 'equipment',
-    shortEffect: 'Lv.20+ · กดใส่ครบเซ็ต setlv20 (+280 HP, ATK x1.26)',
+    shortEffect: 'Lv.20+ · กดใส่ครบเซ็ต setlv20 (+295 HP, +30 DEF, ATK x1.26)',
     rarity: 'rare',
     buyGold: 4600,
     sellGold: 850,
@@ -534,7 +542,7 @@ export const BAG_ITEM_DEFS: Record<BagItemId, BagItemDef> = {
     id: 'set_lv30',
     nameTh: 'เซ็ตขุนพลปีกแสง (Lv.30)',
     category: 'equipment',
-    shortEffect: 'Lv.30+ · กดใส่ครบเซ็ต setlv30 (+440 HP, ATK x1.38)',
+    shortEffect: 'Lv.30+ · กดใส่ครบเซ็ต setlv30 (+465 HP, +46 DEF, ATK x1.38)',
     rarity: 'epic',
     buyGold: 10500,
     sellGold: 1850,
@@ -544,7 +552,7 @@ export const BAG_ITEM_DEFS: Record<BagItemId, BagItemDef> = {
     id: 'set_lv40',
     nameTh: 'เซ็ตมหาอัศวินสวรรค์ (Lv.40)',
     category: 'equipment',
-    shortEffect: 'Lv.40+ · กดใส่ครบเซ็ต setlv40 (+660 HP, ATK x1.54)',
+    shortEffect: 'Lv.40+ · กดใส่ครบเซ็ต setlv40 (+700 HP, +68 DEF, ATK x1.54)',
     rarity: 'epic',
     sellGold: 4200,
     setTier: 'lv40',
@@ -553,7 +561,7 @@ export const BAG_ITEM_DEFS: Record<BagItemId, BagItemDef> = {
     id: 'set_lv50',
     nameTh: 'เซ็ตเทพเซราฟิมนิรันดร์ (Lv.50)',
     category: 'equipment',
-    shortEffect: 'Lv.50+ · กดใส่ครบเซ็ต setlv50 (+950 HP, ATK x1.74)',
+    shortEffect: 'Lv.50+ · กดใส่ครบเซ็ต setlv50 (+1,020 HP, +96 DEF, ATK x1.74)',
     rarity: 'legendary',
     sellGold: 9500,
     setTier: 'lv50',

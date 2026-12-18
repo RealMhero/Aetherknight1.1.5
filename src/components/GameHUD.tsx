@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, BookOpen, Crown, Hammer, Pickaxe, ScrollText, ShoppingBag, Sparkles, TrendingUp, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Crown, Hammer, Pickaxe, ScrollText, ShoppingBag, Sparkles, Swords, TrendingUp, X } from 'lucide-react';
 import type { AtmosphereMode, CameraPreset, HudSnapshot } from '../game/GameEngine';
 import type { BagItemId } from '../game/inventory';
 import type { CharacterClass, MapBiome, PortalDef } from '../game/mapData';
 import type { GameSettings, SkillHotbarsConfig } from '../game/settings';
 import type { ArmorSetTier, GearPieceSlot, GearSlotTier, StatKey } from '../game/progression';
 import type { SkillSlot } from '../game/skills';
-import type { ChatChannel, ChatMessage } from '../shared/multiplayer';
-import { resolveAssetUrl } from '../config/assetManifest';
+import type { ChatChannel, ChatMessage, RemotePlayerSummary } from '../shared/multiplayer';
+import type { TradeOfferDraft } from '../shared/trade';
+import { FRIENDS_MENU_ICON_URL, resolveAssetUrl } from '../config/assetManifest';
 import { AssetFailureBanner } from './AssetFailureBanner';
 import { MapLoadingOverlay } from './MapLoadingOverlay';
 import { CharacterInfoModal, type CharacterInfoTab } from './hud/CharacterInfoModal';
@@ -15,11 +16,17 @@ import { ChatRoomBox } from './hud/ChatRoomBox';
 import { CombatControls } from './hud/CombatControls';
 import { InventoryModal } from './hud/InventoryModal';
 import { KnightMenuModal, type KnightMenuTab } from './hud/KnightMenuModal';
+import { PartyPanel } from './hud/PartyPanel';
 import { PerfProfilerOverlay } from './hud/PerfProfilerOverlay';
 import { RewardModal } from './hud/RewardModal';
 import { SettingsModal } from './hud/SettingsModal';
 import { SkillMasterModal } from './hud/SkillMasterModal';
-import { VillageChiefModal } from './hud/VillageChiefModal';
+import {
+  type FloatingChatWindowState,
+  FloatingFriendChats,
+  FriendsPlayersModal,
+  GuildInfoModal,
+} from './hud/SocialModals';
 import {
   BossStatusFrame,
   DamagePopupsLayer,
@@ -29,6 +36,9 @@ import {
   PlayerStatusFrame,
   RespawnModal,
 } from './hud/StatusBars';
+import { TargetPlayerStatus } from './hud/TargetPlayerStatus';
+import { TradeModal } from './hud/TradeModal';
+import { VillageChiefModal } from './hud/VillageChiefModal';
 import { VirtualJoystick } from './hud/VirtualJoystick';
 
 export interface PortalTransitionState {
@@ -121,6 +131,31 @@ export interface GameHUDProps {
   onGmSpawnAllItems?: () => void;
   onGmSpawnItem?: (itemId: BagItemId, qty: number) => void;
   onGmMaxUpgrades?: () => void;
+  onSelectPlayerTarget?: (player: RemotePlayerSummary) => void;
+  onSelectPlayerById?: (playerId: string) => void;
+  onSelectPlayerByName?: (name: string, fallbackId?: string) => void;
+  onClearPlayerTarget?: () => void;
+  onInviteParty?: (targetId: string, targetName: string) => void;
+  onLeaveParty?: () => void;
+  onKickPartyMember?: (targetId: string) => void;
+  onDisbandParty?: () => void;
+  onCreateGuild?: (guildName: string) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
+  onInviteGuild?: (targetId: string, targetName: string) => void;
+  onLeaveGuild?: () => void;
+  onDisbandGuild?: () => void;
+  onKickGuildMember?: (targetId: string, targetName?: string) => void;
+  onSetGuildRole?: (targetId: string, targetName: string | undefined, role: 'vice_leader' | 'member') => void;
+  onLevelUpGuild?: () => void;
+  onAddFriend?: (player: RemotePlayerSummary) => void;
+  onRemoveFriend?: (friendId: string) => void;
+  onSendFriendChat?: (toId: string, toName: string, text: string) => void;
+  onChallengePvp?: (targetId: string, targetName: string) => void;
+  onRespondPendingInvite?: (inviteId: string, accept: boolean) => void;
+  onForfeitPvp?: () => void;
+  onRequestTrade?: (targetId: string, targetName: string) => void;
+  onUpdateTradeOffer?: (offer: TradeOfferDraft) => void;
+  onConfirmTrade?: (version: number, confirm: boolean) => void;
+  onCancelTrade?: () => void;
 }
 
 type TopRightMenuItem = {
@@ -137,7 +172,7 @@ const TOP_RIGHT_STRIP: ReadonlyArray<TopRightMenuItem> = [
   { key: 'skills', targetId: 'skills', label: 'สกิลประจำอาชีพ', iconSrc: '/ui/hud_4390/menu_skills.png' },
   { key: 'quests', targetId: 'quests', label: 'เควสต์และภารกิจ', iconSrc: '/ui/hud_4390/menu_quests.png' },
   { key: 'shop', targetId: 'shop', label: 'ร้านค้า', iconSrc: '/ui/hud_4390/menu_shop.png' },
-  { key: 'rank', targetId: 'rank', label: 'กิลด์และเกียรติยศ', iconSrc: '/ui/hud_4390/menu_guild.png' },
+  { key: 'rank', targetId: 'rank', label: 'กิลด์', iconSrc: '/ui/hud_4390/menu_guild.png' },
   { key: 'settings', targetId: 'settings', label: 'ตั้งค่าเกม', iconSrc: '/ui/hud_4390/menu_settings.png' },
 ];
 
@@ -208,6 +243,31 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   onGmSpawnAllItems,
   onGmSpawnItem,
   onGmMaxUpgrades,
+  onSelectPlayerTarget,
+  onSelectPlayerById,
+  onSelectPlayerByName,
+  onClearPlayerTarget,
+  onInviteParty,
+  onLeaveParty,
+  onKickPartyMember,
+  onDisbandParty,
+  onCreateGuild,
+  onInviteGuild,
+  onLeaveGuild,
+  onDisbandGuild,
+  onKickGuildMember,
+  onSetGuildRole,
+  onLevelUpGuild,
+  onAddFriend,
+  onRemoveFriend,
+  onSendFriendChat,
+  onChallengePvp,
+  onRespondPendingInvite,
+  onForfeitPvp,
+  onRequestTrade,
+  onUpdateTradeOffer,
+  onConfirmTrade,
+  onCancelTrade,
 }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rewardOpen, setRewardOpen] = useState(false);
@@ -220,6 +280,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   const [knightModalTab, setKnightModalTab] = useState<KnightMenuTab | null>(null);
   const [skillMasterOpen, setSkillMasterOpen] = useState(false);
   const [villageChiefOpen, setVillageChiefOpen] = useState(false);
+  const [guildModalOpen, setGuildModalOpen] = useState(false);
+  const [friendsModalOpen, setFriendsModalOpen] = useState(false);
+  const [floatingChats, setFloatingChats] = useState<FloatingChatWindowState[]>([]);
   const [floorAnnouncement, setFloorAnnouncement] = useState<{
     key: number;
     floor: number;
@@ -323,6 +386,50 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   const closeKnightModal = useCallback(() => setKnightModalTab(null), []);
   const closeSkillMaster = useCallback(() => setSkillMasterOpen(false), []);
   const closeVillageChief = useCallback(() => setVillageChiefOpen(false), []);
+  const closeGuildModal = useCallback(() => setGuildModalOpen(false), []);
+  const closeFriendsModal = useCallback(() => setFriendsModalOpen(false), []);
+
+  const openFloatingChat = useCallback((friend: { id: string; name: string }) => {
+    setFloatingChats((prev) => {
+      const existing = prev.find((w) => w.friendId === friend.id);
+      if (existing) {
+        return prev.map((w) =>
+          w.friendId === friend.id ? { ...w, minimized: false, friendName: friend.name } : w,
+        );
+      }
+      const idx = prev.length;
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+      const x = Math.max(16, Math.min(vw - 320, vw - 336 - (idx % 4) * 28));
+      const y = Math.max(56, Math.min(vh - 310, 120 + (idx % 4) * 28));
+      return [
+        ...prev,
+        {
+          friendId: friend.id,
+          friendName: friend.name,
+          x,
+          y,
+          minimized: false,
+        },
+      ];
+    });
+  }, []);
+
+  const moveFloatingChat = useCallback((friendId: string, x: number, y: number) => {
+    setFloatingChats((prev) =>
+      prev.map((w) => (w.friendId === friendId ? { ...w, x, y } : w)),
+    );
+  }, []);
+
+  const toggleMinimizeFloatingChat = useCallback((friendId: string) => {
+    setFloatingChats((prev) =>
+      prev.map((w) => (w.friendId === friendId ? { ...w, minimized: !w.minimized } : w)),
+    );
+  }, []);
+
+  const closeFloatingChat = useCallback((friendId: string) => {
+    setFloatingChats((prev) => prev.filter((w) => w.friendId !== friendId));
+  }, []);
 
   // Keyboard shortcut: B / I = Bag & 8-Slot Equipment Window
   useEffect(() => {
@@ -337,6 +444,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         setRewardOpen(false);
         setCharacterOpen(false);
         setKnightModalTab(null);
+        setGuildModalOpen(false);
+        setFriendsModalOpen(false);
         setBagOpen((prev) => !prev);
       }
     };
@@ -350,6 +459,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
     setBagOpen(false);
     setKnightModalTab(null);
     setSkillMasterOpen(false);
+    setGuildModalOpen(false);
+    setFriendsModalOpen(false);
     setCharacterInitialTab('stats');
     setCharacterOpen(true);
   }, []);
@@ -357,6 +468,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   const handleStripPick = useCallback((id: 'reward' | 'bag' | 'character' | KnightMenuTab | 'settings') => {
     setSkillMasterOpen(false);
     setVillageChiefOpen(false);
+    setGuildModalOpen(false);
+    setFriendsModalOpen(false);
     if (id === 'settings') {
       setRewardOpen(false);
       setBagOpen(false);
@@ -387,6 +500,15 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
       setCharacterOpen((prev) => !prev);
       return;
     }
+    if (id === 'rank') {
+      setRewardOpen(false);
+      setBagOpen(false);
+      setCharacterOpen(false);
+      setKnightModalTab(null);
+      setGuildModalOpen((prev) => !prev);
+      return;
+    }
+    setGuildModalOpen(false);
     setBagOpen(false);
     setCharacterOpen(false);
     setKnightModalTab((prev) => (prev === id ? null : id));
@@ -416,6 +538,28 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
       {/* Rare Gear Piece Drop Notification */}
       <LootDropBanner popup={hud.recentLootPopup} characterClass={hud.characterClass} />
+
+      {/* 3-Second PVP Preparation Countdown Overlay */}
+      {hud.pvp.active && (hud.pvp.prepRemainingSec ?? 0) > 0 && (
+        <div
+          role="status"
+          aria-live="assertive"
+          className="pointer-events-none fixed left-1/2 top-[clamp(110px,22dvh,180px)] z-40 -translate-x-1/2"
+        >
+          <div className="flex flex-col items-center gap-0.5 px-3 py-1 text-center">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-rose-200 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] sm:text-sm">
+              <Swords className="h-4 w-4 text-rose-400 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]" aria-hidden="true" />
+              <span>เตรียมตัวประลอง PVP!</span>
+            </div>
+            <div className="font-display text-4xl font-black text-amber-300 tabular-nums drop-shadow-[0_3px_10px_rgba(0,0,0,0.95)] sm:text-5xl">
+              {hud.pvp.prepRemainingSec}
+            </div>
+            <div className="text-[11px] font-bold text-amber-100 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+              คู่ต่อสู้: {hud.pvp.opponentName} · เริ่มสู้เมื่อครบ 3 วินาที
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Pharaoh Temple Floor Transition Announcement */}
       {floorAnnouncement && !portalTransition.active && (
@@ -506,6 +650,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           playerMaxHp={hud.playerMaxHp}
           playerAtk={hud.playerAtk}
           playerDef={hud.playerDef}
+          pvpActive={hud.pvp.active}
           onClose={closeBag}
           onUseItem={onUseItem}
           onEquipArmorSet={onEquipArmorSet}
@@ -623,19 +768,106 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         />
       )}
 
-      {/* Village Chief Lv.30 Transform Unlock Quest Modal */}
+      {/* Village Chief NPC Modal (Guild Creation + Lv.30 Transform Unlock Quest) */}
       {villageChiefOpen && onAcceptTransformQuest && onCompleteTransformQuest && (
         <VillageChiefModal
           characterClass={hud.characterClass}
           playerLevel={hud.playerLevel}
+          playerGold={hud.inventory.gold}
+          guild={hud.guild}
           transformUnlocked={hud.transformUnlocked}
           questStatus={hud.transformQuestStatus}
           questKills={hud.transformQuestKills}
           onClose={closeVillageChief}
           onAcceptQuest={onAcceptTransformQuest}
           onCompleteQuest={onCompleteTransformQuest}
+          onCreateGuild={(name) =>
+            onCreateGuild ? onCreateGuild(name) : { ok: false, message: 'ไม่พร้อมใช้งานระบบกิลด์' }
+          }
+          onOpenGuildModal={() => {
+            setVillageChiefOpen(false);
+            setGuildModalOpen(true);
+          }}
         />
       )}
+
+      {/* Guild Info Modal */}
+      {guildModalOpen && (
+        <GuildInfoModal
+          guild={hud.guild}
+          selfName={playerName || 'Knight'}
+          playerGold={hud.inventory.gold}
+          onlinePlayers={hud.onlinePlayers}
+          onClose={closeGuildModal}
+          onLeaveGuild={() => onLeaveGuild?.()}
+          onDisbandGuild={() => onDisbandGuild?.()}
+          onKickMember={(tid, tname) => onKickGuildMember?.(tid, tname)}
+          onSetMemberRole={(tid, tname, role) => onSetGuildRole?.(tid, tname, role)}
+          onLevelUpGuild={() => onLevelUpGuild?.()}
+          onSelectPlayer={(pid) => {
+            onSelectPlayerById?.(pid);
+            closeGuildModal();
+          }}
+        />
+      )}
+
+      {/* Friends & Online Players Modal */}
+      {friendsModalOpen && (
+        <FriendsPlayersModal
+          friends={hud.friends}
+          onlinePlayers={hud.onlinePlayers}
+          guild={hud.guild}
+          pvpActive={hud.pvp.active}
+          onClose={closeFriendsModal}
+          onOpenChat={(friend) => {
+            openFloatingChat(friend);
+          }}
+          onSelectPlayer={(player) => {
+            onSelectPlayerTarget?.(player);
+          }}
+          onAddFriend={(player) => {
+            onAddFriend?.(player);
+          }}
+          onRemoveFriend={(fid) => {
+            onRemoveFriend?.(fid);
+          }}
+          onInviteParty={(tid, tname) => {
+            onInviteParty?.(tid, tname);
+          }}
+          onChallengePvp={(tid, tname) => {
+            onChallengePvp?.(tid, tname);
+          }}
+          onInviteGuild={(tid, tname) => {
+            onInviteGuild?.(tid, tname);
+          }}
+          onRequestTrade={(tid, tname) => {
+            onRequestTrade?.(tid, tname);
+          }}
+        />
+      )}
+
+      {/* Player-to-Player Two-Sided Trade Modal */}
+      {hud.activeTrade && (
+        <TradeModal
+          trade={hud.activeTrade}
+          inventory={hud.inventory}
+          onUpdateOffer={(offer) => onUpdateTradeOffer?.(offer)}
+          onConfirm={(version, confirm) => onConfirmTrade?.(version, confirm)}
+          onCancel={() => onCancelTrade?.()}
+        />
+      )}
+
+      {/* Multi-Window Draggable Floating Friend Chats */}
+      <FloatingFriendChats
+        windows={floatingChats}
+        directChats={hud.directChats}
+        onlinePlayers={hud.onlinePlayers}
+        selfName={playerName || 'Knight'}
+        onMove={moveFloatingChat}
+        onToggleMinimize={toggleMinimizeFloatingChat}
+        onClose={closeFloatingChat}
+        onSend={(toId, toName, text) => onSendFriendChat?.(toId, toName, text)}
+      />
 
       {/* Settings Backdrop & Centered Ornate Modal */}
       {settingsOpen && (
@@ -680,6 +912,37 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
       {/* TOP BAR (Locked at top, unaffected by center/bottom HUD or temporary banners) */}
       <div className="hud-safe-pad pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-1 !pb-0 max-[359px]:flex-wrap portrait:flex-wrap">
         <div className="flex min-w-0 max-w-[52vw] shrink flex-col items-start gap-0.5 landscape:max-w-none">
+          <div
+            className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1 px-1 text-[9.5px] font-bold tracking-wide text-amber-200/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] sm:gap-1.5 sm:px-1.5 sm:text-[10px]"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <span className="truncate">{hud.currentMapName}</span>
+            {hud.templeFloor && (
+              <span
+                title={hud.templeFloor.hint}
+                className="inline-flex items-center gap-1 rounded border border-amber-400/45 bg-stone-950/80 px-1.5 py-[1px] text-[9px] font-extrabold text-amber-200"
+              >
+                <span>{hud.templeFloor.label}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setGuildModalOpen(false);
+                setFriendsModalOpen((v) => !v);
+              }}
+              title="ดูผู้เล่นออนไลน์"
+              className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-stone-950/85 px-1.5 py-[1px] text-[9px] font-extrabold text-emerald-200 tabular-nums hover:border-emerald-300 hover:bg-emerald-950/75"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span>ออนไลน์ {hud.onlinePlayers.length > 0 ? hud.onlinePlayers.length + 1 : hud.onlineCount}</span>
+            </button>
+          </div>
+          {hud.templeFloor && (
+            <div className="max-w-full truncate px-1 text-[8.5px] font-semibold text-amber-200/75 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] sm:px-1.5 sm:text-[9px]">
+              {hud.templeFloor.hint}
+            </div>
+          )}
           <PlayerStatusFrame
             playerName={playerName}
             characterClass={hud.characterClass}
@@ -696,26 +959,6 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             isDivine={isDivine}
             isGmAccount={isGmAccount}
           />
-          <div className="flex max-w-full flex-wrap items-center gap-1 px-1 text-[9.5px] font-bold tracking-wide text-amber-200/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] sm:gap-1.5 sm:px-1.5 sm:text-[10px]">
-            <span className="truncate">{hud.currentMapName}</span>
-            {hud.templeFloor && (
-              <span
-                title={hud.templeFloor.hint}
-                className="inline-flex items-center gap-1 rounded border border-amber-400/45 bg-stone-950/80 px-1.5 py-[1px] text-[9px] font-extrabold text-amber-200"
-              >
-                <span>{hud.templeFloor.label}</span>
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1 rounded border border-emerald-400/35 bg-stone-950/75 px-1.5 py-[1px] text-[9px] font-extrabold text-emerald-200 tabular-nums">
-              <Users className="h-2.5 w-2.5 text-emerald-300" aria-hidden="true" />
-              <span>ออนไลน์ {hud.onlineCount}</span>
-            </span>
-          </div>
-          {hud.templeFloor && (
-            <div className="max-w-full truncate px-1 text-[8.5px] font-semibold text-amber-200/75 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] sm:px-1.5 sm:text-[9px]">
-              {hud.templeFloor.hint}
-            </div>
-          )}
           {hud.availableStatPoints > 0 && !statAlertDismissed && (
             <div
               className="pointer-events-auto mt-0.5 flex max-w-full items-center gap-1 px-0.5 sm:px-1"
@@ -744,49 +987,137 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               </button>
             </div>
           )}
-          {hud.transformQuestStatus === 'active' && !hud.transformUnlocked && !portalTransition.active && (
-            <div className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-stone-950/70 backdrop-blur-md px-2.5 py-1 text-[10px] font-extrabold text-amber-100 shadow-md">
-              <ScrollText className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
-              <span>
-                เควสหัวหน้าหมู่บ้าน: กำจัดมอน Lv.33 ({hud.transformQuestKills}/50)
-                {hud.transformQuestKills >= 50 ? ' · กลับไปส่งเควส!' : ''}
-              </span>
-            </div>
-          )}
+          {(hud.playerLevel >= 30 || hud.transformQuestStatus === 'active') &&
+            !hud.transformUnlocked &&
+            !portalTransition.active && (() => {
+              const isActive = hud.transformQuestStatus === 'active';
+              const kills = Math.min(50, hud.transformQuestKills);
+              const isReadyToTurnIn = isActive && kills >= 50;
+              const progressPct = Math.round((kills / 50) * 100);
+              return (
+                <div
+                  className={`mt-1 flex w-full flex-col gap-1 rounded-lg border px-2 py-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.45)] portrait:max-w-[248px] landscape:max-w-[348px] ${
+                    isReadyToTurnIn
+                      ? 'border-emerald-300/50 bg-emerald-950/25 text-emerald-100'
+                      : isActive
+                        ? 'border-amber-300/40 bg-black/20 text-amber-50'
+                        : 'border-amber-200/35 bg-black/20 text-amber-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[9.5px] font-extrabold leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] sm:text-[10px]">
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <ScrollText
+                        className={`h-3 w-3 shrink-0 ${
+                          isReadyToTurnIn ? 'text-emerald-300' : 'text-amber-300'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">เควส Lv.30 · ปลดล็อคแปลงร่าง</span>
+                    </span>
+                    <span
+                      className={`shrink-0 tabular-nums ${
+                        isReadyToTurnIn ? 'text-emerald-200' : 'text-amber-200'
+                      }`}
+                    >
+                      {isActive ? `${kills}/50` : 'ยังไม่รับ'}
+                    </span>
+                  </div>
+
+                  <p className="text-[9px] font-semibold leading-snug text-amber-100/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] sm:text-[9.5px]">
+                    {isReadyToTurnIn
+                      ? 'ครบ 50 ตัวแล้ว! กลับไปส่งเควสที่ "หัวหน้าหมู่บ้าน" รับชุด Lv.30 +8'
+                      : isActive
+                        ? 'กำจัดมอนสเตอร์ Lv.33 (ป่าร้างวิญญาณ) แล้วส่งที่หัวหน้าหมู่บ้าน'
+                        : 'ไปคุยกับ "หัวหน้าหมู่บ้าน" เพื่อรับภารกิจกำจัดมอน Lv.33 (50 ตัว)'}
+                  </p>
+
+                  {isActive && (
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-black/45">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          isReadyToTurnIn
+                            ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                            : 'bg-gradient-to-r from-amber-400 to-yellow-300'
+                        }`}
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          <PartyPanel
+            party={hud.party}
+            selfId={hud.selfNetId}
+            selfName={playerName || 'Knight'}
+            pendingInvites={hud.pendingInvites}
+            socialToast={hud.socialToast}
+            onlinePlayers={hud.onlinePlayers}
+            onSelectMember={(pid) => onSelectPlayerById?.(pid)}
+            onLeaveParty={() => onLeaveParty?.()}
+            onKickMember={(tid) => onKickPartyMember?.(tid)}
+            onDisbandParty={() => onDisbandParty?.()}
+            onRespondInvite={(inviteId, accept) => onRespondPendingInvite?.(inviteId, accept)}
+          />
         </div>
 
-        <BossStatusFrame lockedTarget={hud.lockedTarget} />
+        {hud.selectedPlayerTarget ? (
+          <TargetPlayerStatus
+            target={hud.selectedPlayerTarget}
+            guild={hud.guild}
+            pvp={hud.pvp}
+            onClearTarget={() => onClearPlayerTarget?.()}
+            onInviteParty={(tid, tname) => onInviteParty?.(tid, tname)}
+            onChallengePvp={(tid, tname) => onChallengePvp?.(tid, tname)}
+            onAddFriend={(player) => onAddFriend?.(player)}
+            onInviteGuild={(tid, tname) => onInviteGuild?.(tid, tname)}
+            onRequestTrade={(tid, tname) => onRequestTrade?.(tid, tname)}
+            onForfeitPvp={() => onForfeitPvp?.()}
+          />
+        ) : (
+          <BossStatusFrame lockedTarget={hud.lockedTarget} />
+        )}
 
-        {/* Top-Right 2x4 Ornate Golden Medallion Grid (from 4390.png) + Mute Toggle */}
+        {/* Top-Right 2x4 Ornate Golden Medallion Grid (from 4390.png) + Friends Menu */}
         <div className="pointer-events-none relative order-2 flex shrink-0 items-start gap-1 landscape:order-3 sm:gap-2">
-          <div className="flex items-start gap-1 pt-1 sm:gap-1.5">
-            <div className="relative flex flex-col items-center">
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onToggleMute();
-                }}
-                title={muted ? 'ปิดเสียงเกม (กดเพื่อเปิดเสียง)' : 'เปิดเสียงเกม (กดเพื่อปิดเสียง)'}
-                aria-label={muted ? 'เปิดเสียงเกม' : 'ปิดเสียงเกม'}
-                aria-pressed={!muted}
-                className={`tactile-hud-btn knight-hud-circle-ring pointer-events-auto relative flex h-6 w-6 min-[400px]:h-7 min-[400px]:w-7 shrink-0 items-center justify-center rounded-full transition-all focus-visible:outline-2 focus-visible:outline-amber-300 landscape:h-[clamp(24px,min(3.8vw,4.6dvh),36px)] landscape:w-[clamp(24px,min(3.8vw,4.6dvh),36px)] sm:h-9 sm:w-9 ${
-                  muted
-                    ? 'border-rose-400/75 text-rose-200 hover:brightness-115'
-                    : 'text-amber-200 hover:scale-105 hover:brightness-115'
-                }`}
-              >
-                {muted ? (
-                  <VolumeX className="h-3 w-3 min-[400px]:h-3.5 min-[400px]:w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-                ) : (
-                  <Volume2 className="h-3 w-3 min-[400px]:h-3.5 min-[400px]:w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-                )}
-              </button>
-              <span className="knight-hud-ribbon pointer-events-none -mt-1.5 z-10 whitespace-nowrap rounded-[3px] px-1 py-[0.5px] text-[7px] font-extrabold leading-tight text-amber-100 sm:px-1.5 sm:text-[8px]">
-                {muted ? 'ปิดเสียง' : 'เสียง'}
-              </span>
-            </div>
+          <div className="flex items-start gap-0.5 min-[400px]:gap-1 sm:gap-1.5">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setSettingsOpen(false);
+                setRewardOpen(false);
+                setBagOpen(false);
+                setCharacterOpen(false);
+                setKnightModalTab(null);
+                setSkillMasterOpen(false);
+                setVillageChiefOpen(false);
+                setGuildModalOpen(false);
+                setFriendsModalOpen((prev) => !prev);
+              }}
+              title="รายชื่อเพื่อนและผู้เล่นออนไลน์"
+              aria-label="เพื่อน"
+              aria-pressed={friendsModalOpen}
+              className={`tactile-hud-btn pointer-events-auto relative flex h-[clamp(29px,8.5vw,44px)] w-[clamp(30px,8.8vw,46px)] landscape:h-[clamp(30px,min(4.6vw,6.8dvh),56px)] landscape:w-[clamp(32px,min(4.9vw,7.2dvh),60px)] shrink-0 items-center justify-center rounded-xl pt-[15%] pb-[3%] px-[13%] transition-all focus-visible:outline-2 focus-visible:outline-amber-300 ${
+                friendsModalOpen
+                  ? 'scale-105 brightness-120 drop-shadow-[0_0_12px_rgba(251,191,36,0.92)]'
+                  : 'hover:scale-105 hover:brightness-112 drop-shadow-[0_3px_8px_rgba(0,0,0,0.8)]'
+              }`}
+            >
+              <img
+                src={FRIENDS_MENU_ICON_URL}
+                alt=""
+                referrerPolicy="no-referrer"
+                draggable={false}
+                className="h-full w-full select-none object-contain"
+              />
+              {hud.friends.length > 0 && (
+                <span className="font-display pointer-events-none absolute right-0.5 top-0 rounded border border-amber-300/85 bg-stone-950/95 px-1 text-[7.5px] font-extrabold leading-tight tabular-nums text-amber-200">
+                  {hud.friends.length}
+                </span>
+              )}
+            </button>
           </div>
 
           <div
@@ -798,8 +1129,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 (item.key === 'reward' && rewardOpen) ||
                 (item.key === 'bag' && bagOpen) ||
                 (item.key === 'character' && characterOpen) ||
+                (item.key === 'rank' && guildModalOpen) ||
                 (item.key === 'settings' && settingsOpen) ||
-                (item.key === item.targetId && knightModalTab === item.targetId);
+                (item.key !== 'rank' && item.key === item.targetId && knightModalTab === item.targetId);
 
               return (
                 <button
@@ -1043,6 +1375,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               wsConnected={hud.wsConnected}
               onlineCount={hud.onlineCount}
               onSendChat={onSendChat}
+              onSelectSender={(name, senderId) => onSelectPlayerByName?.(name, senderId)}
             />
           }
           characterClass={hud.characterClass}
@@ -1073,6 +1406,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           divineElixirHotRemaining={hud.divineElixirHotRemaining}
           playerHp={hud.playerHp}
           playerMaxHp={hud.playerMaxHp}
+          pvpActive={hud.pvp.active}
           skillKit={hud.skillKit}
           skillCooldowns={hud.skillCooldowns}
           skillMaxCooldowns={hud.skillMaxCooldowns}

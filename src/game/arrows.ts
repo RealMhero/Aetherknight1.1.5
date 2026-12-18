@@ -17,12 +17,14 @@ interface ArrowVisualPoolEntry {
 }
 
 interface ActiveArrow extends ArrowVisualPoolEntry {
+  origin: THREE.Vector3;
   pos: THREE.Vector3;
   prevPos: THREE.Vector3;
   vel: THREE.Vector3;
   targetMonster: DemonMonster | null;
   age: number;
   maxAge: number;
+  maxRange: number;
   sparkTimer: number;
   boltTimer: number;
   isVolley: boolean;
@@ -34,6 +36,14 @@ interface ActiveArrow extends ArrowVisualPoolEntry {
   hitRadius: number;
   visualOnly: boolean;
   sparkTintHex: number;
+  pvpTarget?: PvpArrowTarget | null;
+}
+
+export interface PvpArrowTarget {
+  id: string;
+  position: THREE.Vector3;
+  bodyRadius: number;
+  hpBarHeight: number;
 }
 
 export interface ArrowLaunchOptions {
@@ -44,16 +54,20 @@ export interface ArrowLaunchOptions {
   isSkyShot?: boolean;
   noHoming?: boolean;
   maxAge?: number;
+  maxRange?: number;
   hitRadius?: number;
   maxLockRange?: number;
   visualOnly?: boolean;
   sparkTintHex?: number;
+  pvpTarget?: PvpArrowTarget | null;
 }
 
 export interface ArrowImpactCallbacks {
   getSurfaceHeight: (x: number, z: number, curY?: number) => number;
   spawnSparks: (origin: THREE.Vector3, dir: THREE.Vector3, count?: number, tintHex?: number) => void;
   onMonsterHit: (monster: DemonMonster, damage: number, hitPos: THREE.Vector3, dir: THREE.Vector3) => void;
+  pvpTarget?: PvpArrowTarget | null;
+  onPvpPlayerHit?: (playerId: string, damage: number, hitPos: THREE.Vector3, dir: THREE.Vector3) => void;
   onCrystalHit?: (crystal: InteractiveCrystal, hitPos: THREE.Vector3, dir: THREE.Vector3) => void;
   onVolleyGroundHit?: (hitPos: THREE.Vector3) => void;
   onVisualVolleyImpact?: (hitPos: THREE.Vector3) => void;
@@ -436,7 +450,16 @@ export class ArrowProjectileManager {
       }
     }
 
-    if (targetMonster && !isVolley) {
+    const pvpTarget =
+      !options?.noHoming && !options?.isSkyShot && options?.pvpTarget ? options.pvpTarget : null;
+
+    if (pvpTarget && !isVolley) {
+      _tmpTarget.set(pvpTarget.position.x, pvpTarget.position.y + pvpTarget.hpBarHeight * 0.48, pvpTarget.position.z);
+      _tmpToTarget.subVectors(_tmpTarget, origin).normalize();
+      if (_tmpToTarget.dot(_tmpForward) > 0.25) {
+        _tmpForward.lerp(_tmpToTarget, 0.94).normalize();
+      }
+    } else if (targetMonster && !isVolley) {
       _tmpTarget.set(targetMonster.position.x, targetMonster.position.y + targetMonster.stats.hpBarHeight * 0.48, targetMonster.position.z);
       _tmpToTarget.subVectors(_tmpTarget, origin).normalize();
       const align = _tmpToTarget.dot(_tmpForward);
@@ -468,12 +491,15 @@ export class ArrowProjectileManager {
     this.scene.add(group);
     this.activeArrows.push({
       ...entry,
+      origin: origin.clone(),
       pos: origin.clone(),
       prevPos: origin.clone(),
       vel: _tmpForward.clone().multiplyScalar(speed),
-      targetMonster: isVolley || options?.noHoming || options?.isSkyShot ? null : targetMonster,
+      targetMonster: pvpTarget || isVolley || options?.noHoming || options?.isSkyShot ? null : targetMonster,
+      pvpTarget: isVolley ? null : pvpTarget,
       age: 0,
       maxAge: options?.maxAge ?? (options?.isSkyShot ? 0.45 : 2.1),
+      maxRange: options?.maxRange ?? (options?.isSkyShot ? 30 : 24),
       sparkTimer: 0,
       boltTimer: 0,
       isVolley,
@@ -503,8 +529,23 @@ export class ArrowProjectileManager {
       a.age += dt;
       a.trailMat.uniforms.uTime.value = this.elapsed + i * 0.17;
 
-      // Gentle mid-flight homing correction toward locked demon monster
-      if (!a.noHoming && a.targetMonster && a.targetMonster.state !== 'dead') {
+      // Gentle mid-flight homing correction toward locked demon monster or PVP opponent
+      if (!a.noHoming && a.pvpTarget) {
+        _tmpTarget.set(
+          a.pvpTarget.position.x,
+          a.pvpTarget.position.y + a.pvpTarget.hpBarHeight * 0.48,
+          a.pvpTarget.position.z,
+        );
+        _tmpToTarget.subVectors(_tmpTarget, a.pos);
+        const d = _tmpToTarget.length();
+        if (d > 0.35) {
+          _tmpToTarget.divideScalar(d);
+          const speed = a.vel.length();
+          _tmpForward.copy(a.vel).divideScalar(speed);
+          _tmpForward.lerp(_tmpToTarget, Math.min(1, dt * 12.5)).normalize();
+          a.vel.copy(_tmpForward).multiplyScalar(speed);
+        }
+      } else if (!a.noHoming && a.targetMonster && a.targetMonster.state !== 'dead') {
         _tmpTarget.set(
           a.targetMonster.position.x,
           a.targetMonster.position.y + a.targetMonster.stats.hpBarHeight * 0.48,
@@ -571,15 +612,20 @@ export class ArrowProjectileManager {
         leadArrowPos = a.pos;
       }
 
-      // 1. Check Demon Monster collision via swept segment distance (prevents tunneling)
+      // 1. Check Demon Monster collision via swept segment distance (prevents tunneling) & strict maxRange
+      const travelDistSq =
+        (a.pos.x - a.origin.x) * (a.pos.x - a.origin.x) +
+        (a.pos.z - a.origin.z) * (a.pos.z - a.origin.z);
+      const outOfRange = !a.isSkyShot && travelDistSq > a.maxRange * a.maxRange;
+
       let hit = false;
-      if (!a.isSkyShot) {
+      if (!outOfRange && !a.isSkyShot && !a.pvpTarget) {
         for (let mIdx = 0; mIdx < monsters.length; mIdx++) {
           const m = monsters[mIdx];
           if (m.state === 'dead') continue;
           if (Math.abs(m.position.y - a.pos.y) > 6.2) continue;
           const mY = m.position.y + m.stats.hpBarHeight * 0.48;
-          const rSum = a.hitRadius + m.stats.bodyRadius * 0.72;
+          const rSum = a.hitRadius + Math.min(0.45, m.stats.bodyRadius * 0.25);
           const distSq = closestPointOnSegmentSq(
             a.prevPos.x,
             a.prevPos.y,
@@ -616,11 +662,44 @@ export class ArrowProjectileManager {
         }
       }
 
-      // 2. Check ground / lifetime expiry (sampled at pos & midpoint)
+      // 1b. Check PVP Opponent collision
+      const pvp = callbacks.pvpTarget ?? a.pvpTarget ?? null;
+      if (!outOfRange && !hit && !a.isSkyShot && !a.visualOnly && pvp && callbacks.onPvpPlayerHit) {
+        const pY = pvp.position.y + pvp.hpBarHeight * 0.48;
+        const rSum = a.hitRadius + Math.min(0.45, pvp.bodyRadius * 0.25);
+        const distSq = closestPointOnSegmentSq(
+          a.prevPos.x,
+          a.prevPos.y,
+          a.prevPos.z,
+          a.pos.x,
+          a.pos.y,
+          a.pos.z,
+          pvp.position.x,
+          pY,
+          pvp.position.z,
+          0.78,
+        );
+        if (distSq <= rSum * rSum) {
+          const dmg = a.customDamage ?? ((a.isVolley ? 36 : 44) + (a.isDivine ? 16 : 0));
+          callbacks.onPvpPlayerHit(pvp.id, dmg, a.pos, _tmpForward);
+          callbacks.spawnSparks(
+            a.pos,
+            _tmpForward,
+            a.isLightning || a.isDivine ? 28 : 20,
+            a.sparkTintHex,
+          );
+          if (a.isVolley || a.isLightning) {
+            callbacks.onVolleyGroundHit?.(a.pos);
+          }
+          hit = true;
+        }
+      }
+
+      // 2. Check ground / maxRange / lifetime expiry (sampled at pos & midpoint)
       const groundY = callbacks.getSurfaceHeight(a.pos.x, a.pos.z, a.pos.y);
       const midGroundY = callbacks.getSurfaceHeight((a.prevPos.x + a.pos.x) * 0.5, (a.prevPos.z + a.pos.z) * 0.5, a.pos.y);
       const hitFloor = !a.isSkyShot && (a.pos.y <= groundY + 0.05 || (a.prevPos.y + a.pos.y) * 0.5 <= midGroundY + 0.03);
-      if (!hit && (hitFloor || a.age >= a.maxAge)) {
+      if (!hit && (hitFloor || outOfRange || a.age >= a.maxAge)) {
         if (hitFloor) {
           if (a.isVolley || a.isLightning) {
             _tmpGroundHit.set(a.pos.x, groundY, a.pos.z);

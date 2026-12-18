@@ -8,6 +8,7 @@ import {
 export interface BannerNameplateOptions {
   text: string;
   subtitle?: string;
+  guildName?: string;
   variant: 'player' | 'remote_player' | 'npc' | 'monster' | 'boss' | 'portal';
   isMaxLevel?: boolean;
   isGm?: boolean;
@@ -63,8 +64,11 @@ const activeTextures = new Set<RedrawEntry>();
 
 function notifyAllBannerTextures(): void {
   for (const entry of activeTextures) {
-    // Normal monsters render frameless text and don't depend on 3805.png
-    if (entry.options.variant === 'monster') continue;
+    // Normal monsters and frameless players don't depend on 3805.png
+    const isFramelessPlayer =
+      (entry.options.variant === 'player' || entry.options.variant === 'remote_player') &&
+      !entry.options.isGm;
+    if (entry.options.variant === 'monster' || isFramelessPlayer) continue;
     try {
       const canvas = entry.texture.image as HTMLCanvasElement | undefined;
       if (canvas && canvas instanceof HTMLCanvasElement) {
@@ -203,6 +207,7 @@ function drawCrownIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, sc
 function computeBannerMetrics(options: BannerNameplateOptions): {
   width: number;
   height: number;
+  guildReserve: number;
   topOffset: number;
   bannerH: number;
   capDstW: number;
@@ -216,6 +221,9 @@ function computeBannerMetrics(options: BannerNameplateOptions): {
   const isMax = Boolean(options.isMaxLevel);
   const isMonsterFrameless = options.variant === 'monster';
   const isPlayerBanner = options.variant === 'player' || options.variant === 'remote_player';
+  const isFramelessPlayer = isPlayerBanner && !options.isGm;
+  const guildText = isPlayerBanner ? (options.guildName?.trim() || '') : '';
+  const hasGuild = guildText.length > 0;
   const useRoyalFrame = isMax || options.variant === 'boss';
   const region = useRoyalFrame ? BANNER_SHEET_REGIONS.royal : BANNER_SHEET_REGIONS.standard;
 
@@ -227,39 +235,67 @@ function computeBannerMetrics(options: BannerNameplateOptions): {
     }
     const width = Math.min(820, Math.max(160, Math.ceil(measuredMain) + 38));
     const height = hasHp ? 76 : 56;
-    return { width, height, topOffset: 2, bannerH: height - 4, capDstW: 0, region };
+    return { width, height, guildReserve: 0, topOffset: 2, bannerH: height - 4, capDstW: 0, region };
   }
 
-  let height = hasSubtitle ? 118 : 90;
-  if (hasHp) height += 22;
-  if (isMax) height += 20;
+  if (isFramelessPlayer) {
+    const displayText =
+      hasSubtitle && options.subtitle && !mainText.includes(options.subtitle.trim())
+        ? `${mainText} ${options.subtitle.trim()}`
+        : mainText;
+    let measuredMain = displayText.length * 15;
+    let measuredGuild = guildText.length * 12;
+    if (ctx) {
+      ctx.font = '800 26px "Noto Sans Thai", "Cinzel", sans-serif';
+      measuredMain = ctx.measureText(displayText).width;
+      if (hasGuild) {
+        ctx.font = '800 20px "Noto Sans Thai", "Cinzel", sans-serif';
+        measuredGuild = ctx.measureText(`[${guildText}]`).width;
+      }
+    }
+    const guildReserve = hasGuild ? 30 : 0;
+    const hpReserve = hasHp ? 18 : 0;
+    const textRowH = 44;
+    const height = guildReserve + textRowH + hpReserve;
+    const width = Math.min(1800, Math.max(100, Math.ceil(Math.max(measuredMain, measuredGuild)) + 28));
+    return { width, height, guildReserve, topOffset: 0, bannerH: textRowH, capDstW: 0, region };
+  }
 
+  const guildReserve = hasGuild ? 36 : 0;
   const topOffset = isMax ? 16 : 2;
   const hpReserve = hasHp ? 20 : 0;
-  const bannerH = Math.max(60, height - topOffset - hpReserve - 4);
+  let bannerH = hasSubtitle ? (isPlayerBanner ? 116 : 114) : 88;
+  if (isMax) bannerH += 14;
+  const height = guildReserve + topOffset + bannerH + hpReserve + 4;
   const capSrcW = Math.floor(region.sw * region.capFrac);
   const capDstW = Math.max(26, Math.round(bannerH * (capSrcW / region.sh)));
 
   let measuredMain = mainText.length * 16;
   let measuredSub = (options.subtitle?.trim().length ?? 0) * 11;
+  let measuredGuild = guildText.length * 13;
   if (ctx) {
-    ctx.font = `800 ${isMax ? 30 : 27}px "Noto Sans Thai", "Cinzel", sans-serif`;
+    ctx.font = `800 ${isMax ? 28 : 26}px "Noto Sans Thai", "Cinzel", sans-serif`;
     measuredMain = ctx.measureText(mainText).width;
     if (hasSubtitle && options.subtitle) {
-      ctx.font = '700 20px "Noto Sans Thai", "Cinzel", sans-serif';
+      ctx.font = '700 18px "Noto Sans Thai", "Cinzel", sans-serif';
       measuredSub = ctx.measureText(options.subtitle.trim()).width;
+    }
+    if (hasGuild) {
+      ctx.font = '800 22px "Noto Sans Thai", "Cinzel", sans-serif';
+      measuredGuild = ctx.measureText(`[${guildText}]`).width;
     }
   }
 
-  const contentW = Math.ceil(Math.max(measuredMain * 1.04, measuredSub * 1.04));
-  const innerSlotPad = isPlayerBanner ? 34 : 42;
-  const minSlotW = isPlayerBanner ? 64 : 108;
+  const contentW = Math.ceil(Math.max(measuredMain * 1.06, measuredSub * 1.06));
+  const innerSlotPad = isPlayerBanner ? 64 : 44;
+  const minSlotW = isPlayerBanner ? 76 : 108;
   const slotW = Math.max(minSlotW, contentW + innerSlotPad);
-  const outerPadX = 12;
-  const maxWidth = isPlayerBanner ? 1600 : 1040;
-  const width = Math.min(maxWidth, capDstW * 2 + slotW + outerPadX);
+  const outerPadX = 14;
+  const maxWidth = isPlayerBanner ? 2400 : 1120;
+  const minGuildWidth = hasGuild ? Math.ceil(measuredGuild) + 40 : 0;
+  const width = Math.min(maxWidth, Math.max(minGuildWidth, capDstW * 2 + slotW + outerPadX));
 
-  return { width, height, topOffset, bannerH, capDstW, region };
+  return { width, height, guildReserve, topOffset, bannerH, capDstW, region };
 }
 
 function drawBannerBackdrop3Slice(
@@ -310,7 +346,9 @@ export function paintBannerNameplateCanvas(
   options: BannerNameplateOptions,
 ): void {
   const isMonsterFrameless = options.variant === 'monster';
-  if (!isMonsterFrameless) {
+  const isPlayerBanner = options.variant === 'player' || options.variant === 'remote_player';
+  const isFramelessPlayer = isPlayerBanner && !options.isGm;
+  if (!isMonsterFrameless && !isFramelessPlayer) {
     ensureNameplateBannerLoaded();
   }
   const ctx = canvas.getContext('2d');
@@ -378,14 +416,114 @@ export function paintBannerNameplateCanvas(
     return;
   }
 
+  // Regular (non-GM) players: clean white text with level behind it, no background plate
+  if (isFramelessPlayer) {
+    const guildText = options.guildName?.trim() || '';
+    const { guildReserve, bannerH } = metrics;
+    const centerX = w * 0.5;
+
+    if (guildText && guildReserve > 0) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '800 20px "Noto Sans Thai", "Cinzel", sans-serif';
+      ctx.lineJoin = 'round';
+      ctx.miterLimit = 2;
+      const guildLabel = `[${guildText}]`;
+      const guildY = guildReserve * 0.48;
+      const guildMaxW = Math.max(48, w - 16);
+      ctx.shadowColor = 'rgba(255, 255, 255, 0.85)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 0;
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(236, 253, 245, 0.94)';
+      ctx.strokeText(guildLabel, centerX, guildY, guildMaxW);
+      ctx.fillStyle = '#14532d';
+      ctx.fillText(guildLabel, centerX, guildY, guildMaxW);
+      ctx.restore();
+    }
+
+    const mainTrimmed = options.text.trim() || 'Knight';
+    const subTrimmed = options.subtitle?.trim() || '';
+    const displayText =
+      subTrimmed && !mainTrimmed.includes(subTrimmed) ? `${mainTrimmed} ${subTrimmed}` : mainTrimmed;
+    const textY = guildReserve + bannerH * 0.52;
+    const maxTextW = Math.max(48, w - 16);
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 26px "Noto Sans Thai", "Cinzel", sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 2;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(4, 8, 18, 0.96)';
+    ctx.strokeText(displayText, centerX, textY, maxTextW);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(displayText, centerX, textY, maxTextW);
+    ctx.restore();
+
+    if (typeof options.hpRatio === 'number') {
+      const ratio = Math.max(0, Math.min(1, options.hpRatio));
+      const barW = Math.max(104, Math.min(w - 24, 200));
+      const barH = 10;
+      const barX = (w - barW) * 0.5;
+      const barY = guildReserve + bannerH + 2;
+      drawRoundedRectPath(ctx, barX, barY, barW, barH, 5);
+      ctx.fillStyle = 'rgba(10, 12, 18, 0.85)';
+      ctx.fill();
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.stroke();
+      if (ratio > 0) {
+        drawRoundedRectPath(ctx, barX + 1.5, barY + 1.5, Math.max(4, (barW - 3) * ratio), barH - 3, 3.5);
+        const hpGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+        hpGrad.addColorStop(0, '#16a34a');
+        hpGrad.addColorStop(1, '#4ade80');
+        ctx.fillStyle = hpGrad;
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+    return;
+  }
+
   const isMax = Boolean(options.isMaxLevel);
   const isGm = Boolean(options.isGm);
   const hasSubtitle = Boolean(options.subtitle?.trim());
   const hasHp = typeof options.hpRatio === 'number';
-  const { region, topOffset, bannerH, capDstW: idealCapDstW } = metrics;
-  const bannerX = 6;
-  const bannerY = topOffset;
-  const bannerW = w - 12;
+  const guildText = isPlayerBanner ? (options.guildName?.trim() || '') : '';
+  const { region, guildReserve, topOffset, bannerH, capDstW: idealCapDstW } = metrics;
+  const bannerX = 7;
+  const bannerY = guildReserve + topOffset;
+  const bannerW = w - 14;
+
+  // Draw Guild Name above the character nameplate in crisp dark green
+  if (guildText && guildReserve > 0) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 22px "Noto Sans Thai", "Cinzel", sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+    const guildLabel = `[${guildText}]`;
+    const guildY = guildReserve * 0.48;
+    const guildMaxW = Math.max(48, w - 16);
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.85)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 0;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(236, 253, 245, 0.94)';
+    ctx.strokeText(guildLabel, w * 0.5, guildY, guildMaxW);
+    ctx.fillStyle = '#14532d';
+    ctx.fillText(guildLabel, w * 0.5, guildY, guildMaxW);
+    ctx.restore();
+  }
 
   let paintedBannerImg = false;
   let actualCapDstW = Math.min(Math.floor(bannerW * 0.42), idealCapDstW);

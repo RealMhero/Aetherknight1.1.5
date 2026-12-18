@@ -35,7 +35,7 @@ import type { CharacterClass } from '../../game/mapData';
 import type { SkillHotbarsConfig } from '../../game/settings';
 import { getSkillById, getSkillsForClassAndForm } from '../../game/skillConfig';
 import type { SkillKitId } from '../../game/skills';
-import { ELF_CLASS_LOGO_URL, KNIGHT_CLASS_LOGO_URL, MAGE_CLASS_LOGO_URL, resolveAssetUrl } from '../../config/assetManifest';
+import { ASSASSIN_CLASS_LOGO_URL, ELF_CLASS_LOGO_URL, KNIGHT_CLASS_LOGO_URL, MAGE_CLASS_LOGO_URL, resolveAssetUrl } from '../../config/assetManifest';
 import { BagItemIcon, SkillIconBadge } from './BagItemIcon';
 import { OrnateModalFrame } from './OrnateModalFrame';
 
@@ -44,6 +44,7 @@ export type KnightMenuTab = 'skills' | 'quests' | 'shop' | 'npc_shop' | 'rank';
 const KNIGHT_SHOP_PIECES: readonly GearPieceSlot[] = ['helm', 'armor', 'arms', 'boots', 'ring', 'neck', 'sword'];
 const ELF_SHOP_PIECES: readonly GearPieceSlot[] = ['helm', 'armor', 'arms', 'boots', 'ring', 'neck', 'bow'];
 const MAGE_SHOP_PIECES: readonly GearPieceSlot[] = ['helm', 'armor', 'arms', 'boots', 'ring', 'neck', 'orb'];
+const ASSASSIN_SHOP_PIECES: readonly GearPieceSlot[] = ['helm', 'armor', 'arms', 'boots', 'ring', 'neck', 'dagger'];
 
 type HotbarDragPayload =
   | { kind: 'skill'; skillId: string }
@@ -150,13 +151,17 @@ export const KnightMenuModal: React.FC<KnightMenuModalProps> = React.memo(({
       ? MAGE_CLASS_LOGO_URL
       : characterClass === 'elf'
         ? ELF_CLASS_LOGO_URL
-        : KNIGHT_CLASS_LOGO_URL;
+        : characterClass === 'assassin'
+          ? ASSASSIN_CLASS_LOGO_URL
+          : KNIGHT_CLASS_LOGO_URL;
   const classLabel =
     characterClass === 'mage'
       ? 'Arcane Mage (จอมเวทอสุนีบาต)'
       : characterClass === 'elf'
         ? 'Elf Archer (เอลฟ์นักธนู)'
-        : 'Royal Knight (อัศวินดาบคู่)';
+        : characterClass === 'assassin'
+          ? 'Shadow Assassin (แอสซาซินกริชคู่)'
+          : 'Royal Knight (อัศวินดาบคู่)';
 
   const formSkills = getSkillsForClassAndForm(characterClass, skillFormTab);
   const hotbarSlots = skillHotbars
@@ -203,7 +208,9 @@ export const KnightMenuModal: React.FC<KnightMenuModalProps> = React.memo(({
       ? MAGE_SHOP_PIECES
       : shopClassTab === 'elf'
         ? ELF_SHOP_PIECES
-        : KNIGHT_SHOP_PIECES;
+        : shopClassTab === 'assassin'
+          ? ASSASSIN_SHOP_PIECES
+          : KNIGHT_SHOP_PIECES;
 
   return (
     <div
@@ -292,7 +299,11 @@ export const KnightMenuModal: React.FC<KnightMenuModalProps> = React.memo(({
                     <span>{classLabel}</span>
                   </span>
                   <span className="text-[11px] font-bold text-sky-200">
-                    {isDivine ? 'สถานะเซราฟิม (ร่างแปลง)' : 'สถานะปกติ (กด R แปลงร่าง)'}
+                    {isDivine
+                      ? characterClass === 'assassin'
+                        ? 'สถานะเงาหมาป่าทมิฬ (ร่างแปลง)'
+                        : 'สถานะเซราฟิม (ร่างแปลง)'
+                      : 'สถานะปกติ (กด R แปลงร่าง)'}
                   </span>
                 </div>
 
@@ -326,7 +337,7 @@ export const KnightMenuModal: React.FC<KnightMenuModalProps> = React.memo(({
                     }`}
                   >
                     <Sparkles className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-                    <span>สกิลแปลงร่าง (4 สกิล)</span>
+                    <span>{characterClass === 'assassin' ? 'สกิลร่างหมาป่า (4 สกิล)' : 'สกิลแปลงร่าง (4 สกิล)'}</span>
                   </button>
                 </div>
 
@@ -1000,8 +1011,8 @@ export const KnightMenuModal: React.FC<KnightMenuModalProps> = React.memo(({
 
                 {shopCategory === 'equipment' && (
                   <div className="space-y-2.5">
-                    {/* Class Separation Sub-Tabs: Royal Knight vs Elf Archer vs Arcane Mage */}
-                    <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-amber-500/30 bg-stone-950/90 p-1 sm:grid-cols-3">
+                    {/* Class Separation Sub-Tabs: Royal Knight vs Elf Archer vs Arcane Mage vs Shadow Assassin */}
+                    <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-amber-500/30 bg-stone-950/90 p-1 sm:grid-cols-2 lg:grid-cols-4">
                       <button
                         type="button"
                         onClick={() => setShopClassTab('knight')}
@@ -1056,6 +1067,24 @@ export const KnightMenuModal: React.FC<KnightMenuModalProps> = React.memo(({
                         />
                         <span>สายจอมเวท (Mage)</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setShopClassTab('assassin')}
+                        className={`knight-btn knight-ornate-btn inline-flex min-w-fit items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-[11px] font-extrabold transition-all ${
+                          shopClassTab === 'assassin'
+                            ? 'knight-ornate-btn-active text-rose-100'
+                            : 'text-amber-200/75 hover:text-rose-100'
+                        }`}
+                      >
+                        <img
+                          src={ASSASSIN_CLASS_LOGO_URL}
+                          alt="Shadow Assassin"
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          className="h-5 w-5 object-contain"
+                        />
+                        <span>สายแอสซาซิน (Assassin)</span>
+                      </button>
                     </div>
 
                     {SHOP_EQUIPMENT_TIERS.map((tier) => {
@@ -1086,7 +1115,9 @@ export const KnightMenuModal: React.FC<KnightMenuModalProps> = React.memo(({
                                     ? 'สายจอมเวท'
                                     : shopClassTab === 'elf'
                                       ? 'สายเอลฟ์'
-                                      : 'สายอัศวิน'}
+                                      : shopClassTab === 'assassin'
+                                        ? 'สายแอสซาซิน'
+                                        : 'สายอัศวิน'}
                                   )
                                 </div>
                                 <div className="text-[10px] text-amber-100/75">

@@ -6,7 +6,8 @@ import { createBannerNameplateTexture } from './nameplateRenderer';
 import type { SkillSlot, SkillVFXManager } from './skills';
 import type { ProceduralTexturePack } from './textures';
 import type { FantasyWorld } from './world';
-import type { NetworkPlayerState } from '../shared/multiplayer';
+import type { CharacterClass } from './mapData';
+import type { GuildRole, NetworkPlayerState, RemotePlayerSummary } from '../shared/multiplayer';
 
 function shortestAngleDiff(from: number, to: number): number {
   let diff = (to - from + Math.PI) % (Math.PI * 2);
@@ -44,6 +45,13 @@ interface RemotePlayerEntry {
   name: string;
   level: number;
   isGm: boolean;
+  characterClass: CharacterClass;
+  mapId: string;
+  guildId?: string;
+  guildName?: string;
+  guildRole?: GuildRole;
+  partyId?: string;
+  inPvp?: boolean;
   isDead: boolean;
   isSliding: boolean;
   wasAirborne: boolean;
@@ -65,11 +73,15 @@ const _s3 = new THREE.Vector3();
 const _s4 = new THREE.Vector3();
 const _s5 = new THREE.Vector3();
 
-function createRemoteNameplateBanner(name: string, level: number, isGm = false) {
+function createRemoteNameplateBanner(name: string, level: number, isGm = false, guildName?: string) {
   const cleanName = name.trim().slice(0, 48) || 'Knight';
+  const cleanGuild = guildName?.trim().slice(0, 24) || '';
+  const hasLvAlready = /\bLv\.\d+/i.test(cleanName);
+  const displayLabel = isGm ? cleanName : (hasLvAlready ? cleanName : `${cleanName} Lv.${level}`);
   return createBannerNameplateTexture({
-    text: cleanName,
-    subtitle: isGm ? `[GM] Lv.${level}` : `Lv.${level}`,
+    text: displayLabel,
+    subtitle: isGm ? `[GM] Lv.${level}` : undefined,
+    ...(cleanGuild ? { guildName: cleanGuild } : {}),
     variant: 'remote_player',
     isMaxLevel: level >= 50,
     isGm,
@@ -111,6 +123,10 @@ export class RemotePlayerManager {
     this.hpFillMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide });
   }
 
+  private pickHitsScratch: THREE.Intersection[] = [];
+  private tapHeadScratch = new THREE.Vector3();
+  private tapProjScratch = new THREE.Vector3();
+
   public setVisualSystems(
     arrows: ArrowProjectileManager,
     skills: SkillVFXManager,
@@ -125,7 +141,7 @@ export class RemotePlayerManager {
 
   private buildGearSig(p: NetworkPlayerState): string {
     const g = p.equippedGear;
-    return `${p.characterClass ?? 'knight'}:${p.armorEquipped ? 1 : 0}:${p.weaponMode}:${p.isTransformed ? 1 : 0}:${p.weaponUpgradeTier ?? 0}:${p.armorButterflyTier ?? 0}:${g.helm}_${g.armor}_${g.arms}_${g.boots}_${g.ring}_${g.neck}_${g.sword}_${g.bow}_${g.orb}`;
+    return `${p.characterClass ?? 'knight'}:${p.armorEquipped ? 1 : 0}:${p.weaponMode}:${p.isTransformed ? 1 : 0}:${p.weaponUpgradeTier ?? 0}:${p.armorButterflyTier ?? 0}:${g.helm}_${g.armor}_${g.arms}_${g.boots}_${g.ring}_${g.neck}_${g.sword}_${g.bow}_${g.orb}_${g.dagger}`;
   }
 
   public getPlayerPosition(playerId: string, out: THREE.Vector3): boolean {
@@ -133,6 +149,129 @@ export class RemotePlayerManager {
     if (!entry) return false;
     out.copy(entry.char.group.position);
     return true;
+  }
+
+  private entryToSummary(e: RemotePlayerEntry): RemotePlayerSummary {
+    return {
+      id: e.id,
+      name: e.name,
+      level: e.level,
+      characterClass: e.characterClass,
+      mapId: e.mapId,
+      hp: Math.max(0, Math.round(e.hp)),
+      maxHp: Math.max(1, Math.round(e.maxHp)),
+      ...(e.isGm ? { isGm: true } : {}),
+      ...(e.guildId ? { guildId: e.guildId, guildName: e.guildName, guildRole: e.guildRole } : {}),
+      ...(e.partyId ? { partyId: e.partyId } : {}),
+      ...(e.inPvp ? { inPvp: true } : {}),
+    };
+  }
+
+  public getPlayerSummary(playerId: string): RemotePlayerSummary | null {
+    const entry = this.entries.get(playerId);
+    return entry ? this.entryToSummary(entry) : null;
+  }
+
+  public getAllSummaries(): RemotePlayerSummary[] {
+    const list: RemotePlayerSummary[] = [];
+    for (const e of this.entries.values()) {
+      list.push(this.entryToSummary(e));
+    }
+    return list;
+  }
+
+  public getPlayerHitTargetInfo(playerId: string): {
+    id: string;
+    position: THREE.Vector3;
+    hp: number;
+    maxHp: number;
+    level: number;
+    bodyRadius: number;
+    hpBarHeight: number;
+  } | null {
+    const entry = this.entries.get(playerId);
+    if (!entry) return null;
+    return {
+      id: entry.id,
+      position: entry.char.group.position,
+      hp: entry.hp,
+      maxHp: entry.maxHp,
+      level: entry.level,
+      bodyRadius: 0.65,
+      hpBarHeight: 2.0,
+    };
+  }
+
+  public setPlayerHpLocal(playerId: string, hp: number, maxHp?: number): void {
+    const entry = this.entries.get(playerId);
+    if (!entry) return;
+    if (typeof maxHp === 'number' && maxHp > 0) {
+      entry.maxHp = maxHp;
+    }
+    entry.hp = Math.max(0, Math.min(entry.maxHp, hp));
+  }
+
+  public setPlayerSocialMeta(
+    playerId: string,
+    meta: { guildId?: string; guildName?: string; guildRole?: GuildRole; partyId?: string; inPvp?: boolean },
+  ): void {
+    const entry = this.entries.get(playerId);
+    if (!entry) return;
+    if ('guildId' in meta) entry.guildId = meta.guildId;
+    if ('guildName' in meta) entry.guildName = meta.guildName;
+    if ('guildRole' in meta) entry.guildRole = meta.guildRole;
+    if ('partyId' in meta) entry.partyId = meta.partyId;
+    if ('inPvp' in meta) entry.inPvp = meta.inPvp;
+  }
+
+  public pickPlayerRay(
+    raycaster: THREE.Raycaster,
+    tapPxX: number,
+    tapPxY: number,
+    camera: THREE.Camera,
+    rectWidth: number,
+    rectHeight: number,
+  ): RemotePlayerSummary | null {
+    let bestScreenEntry: RemotePlayerEntry | null = null;
+    let bestScreenScore = Infinity;
+
+    for (const entry of this.entries.values()) {
+      const pos = entry.char.group.position;
+      this.tapHeadScratch.set(pos.x, pos.y + (entry.char.transformed ? 2.05 : 1.85), pos.z);
+      this.tapProjScratch.copy(this.tapHeadScratch).project(camera);
+      if (this.tapProjScratch.z <= -1 || this.tapProjScratch.z >= 1) continue;
+      const hx = (this.tapProjScratch.x * 0.5 + 0.5) * rectWidth;
+      const hy = (-this.tapProjScratch.y * 0.5 + 0.5) * rectHeight;
+      const camDist = camera.position.distanceTo(this.tapHeadScratch);
+      if (camDist > 42) continue;
+      const radiusPx = THREE.MathUtils.clamp(68 * (7.5 / Math.max(2.4, camDist)), 28, 64);
+      const distPx = Math.hypot(tapPxX - hx, tapPxY - hy);
+      if (distPx <= radiusPx) {
+        const score = distPx + camDist * 0.5;
+        if (score < bestScreenScore) {
+          bestScreenScore = score;
+          bestScreenEntry = entry;
+        }
+      }
+    }
+
+    if (bestScreenEntry) {
+      return this.entryToSummary(bestScreenEntry);
+    }
+
+    let closestDist = Infinity;
+    let bestRayEntry: RemotePlayerEntry | null = null;
+    for (const entry of this.entries.values()) {
+      const camDist = camera.position.distanceTo(entry.char.group.position);
+      if (camDist > 44) continue;
+      this.pickHitsScratch.length = 0;
+      raycaster.intersectObject(entry.char.group, true, this.pickHitsScratch);
+      if (this.pickHitsScratch.length > 0 && this.pickHitsScratch[0].distance < closestDist) {
+        closestDist = this.pickHitsScratch[0].distance;
+        bestRayEntry = entry;
+      }
+    }
+    return bestRayEntry ? this.entryToSummary(bestRayEntry) : null;
   }
 
   public syncSnapshot(players: NetworkPlayerState[], selfId: string | null): void {
@@ -149,7 +288,15 @@ export class RemotePlayerManager {
         const char = new ArticulatedCharacter(this.textures);
         char.group.position.set(p.x, p.y, p.z);
         char.group.rotation.y = p.yaw;
-        char.setCharacterClass(p.characterClass === 'mage' ? 'mage' : p.characterClass === 'elf' ? 'elf' : 'knight');
+        const cls: CharacterClass =
+          p.characterClass === 'mage'
+            ? 'mage'
+            : p.characterClass === 'elf'
+              ? 'elf'
+              : p.characterClass === 'assassin'
+                ? 'assassin'
+                : 'knight';
+        char.setCharacterClass(cls);
         char.applyEquippedGear(p.equippedGear, p.armorEquipped);
         char.setWeaponMode(p.weaponMode);
         char.syncTransformState(p.isTransformed);
@@ -169,17 +316,25 @@ export class RemotePlayerManager {
         labelGroup.add(hpBg, hpFillMesh);
 
         const isGm = Boolean(p.isGm);
-        const nameBanner = createRemoteNameplateBanner(p.name, p.level, isGm);
+        const nameBanner = createRemoteNameplateBanner(p.name, p.level, isGm, p.guildName);
         const nameSpriteMat = new THREE.SpriteMaterial({
           map: nameBanner.texture,
           transparent: true,
           depthWrite: false,
         });
         const nameSprite = new THREE.Sprite(nameSpriteMat);
-        const nameH = p.level >= 50 ? 0.56 : 0.48;
-        const nameRatio = nameBanner.worldWidth / Math.max(0.01, nameBanner.worldHeight);
-        nameSprite.position.set(0, p.level >= 50 ? 0.34 : 0.30, 0);
-        nameSprite.scale.set(nameH * nameRatio, nameH, 1);
+        if (isGm) {
+          const baseH = p.level >= 50 ? 0.56 : 0.48;
+          const basePxH = p.level >= 50 ? 132 : 118;
+          const nameH = nameBanner.worldHeight * 128 * (baseH / basePxH);
+          const nameRatio = nameBanner.worldWidth / Math.max(0.01, nameBanner.worldHeight);
+          nameSprite.position.set(0, (p.level >= 50 ? 0.34 : 0.30) + (p.guildName?.trim() ? 0.08 : 0), 0);
+          nameSprite.scale.set(nameH * nameRatio, nameH, 1);
+        } else {
+          const scaleFactor = 0.62;
+          nameSprite.position.set(0, 0.21 + (p.guildName?.trim() ? 0.08 : 0), 0);
+          nameSprite.scale.set(nameBanner.worldWidth * scaleFactor, nameBanner.worldHeight * scaleFactor, 1);
+        }
         labelGroup.add(nameSprite);
 
         entry = {
@@ -198,6 +353,13 @@ export class RemotePlayerManager {
           name: p.name,
           level: p.level,
           isGm,
+          characterClass: cls,
+          mapId: p.mapId,
+          guildId: p.guildId,
+          guildName: p.guildName,
+          guildRole: p.guildRole,
+          partyId: p.partyId,
+          inPvp: p.inPvp,
           isDead: p.isDead,
           isSliding: p.isSliding,
           wasAirborne: false,
@@ -219,12 +381,27 @@ export class RemotePlayerManager {
         entry.vz = p.vz;
         entry.hp = p.hp;
         entry.maxHp = Math.max(1, p.maxHp);
+        entry.mapId = p.mapId;
+        entry.characterClass =
+          p.characterClass === 'mage'
+            ? 'mage'
+            : p.characterClass === 'elf'
+              ? 'elf'
+              : p.characterClass === 'assassin'
+                ? 'assassin'
+                : 'knight';
+        const prevGuildName = entry.guildName;
+        entry.guildId = p.guildId;
+        entry.guildName = p.guildName;
+        entry.guildRole = p.guildRole;
+        entry.partyId = p.partyId;
+        entry.inPvp = p.inPvp;
         entry.lastUpdatedAt = now;
 
         const nextSig = this.buildGearSig(p);
         if (nextSig !== entry.gearSig) {
           entry.gearSig = nextSig;
-          const nextClass = p.characterClass === 'mage' ? 'mage' : p.characterClass === 'elf' ? 'elf' : 'knight';
+          const nextClass = entry.characterClass;
           if (entry.char.characterClass !== nextClass) {
             entry.char.setCharacterClass(nextClass);
           }
@@ -239,17 +416,34 @@ export class RemotePlayerManager {
         }
 
         const nextIsGm = Boolean(p.isGm);
-        if (p.name !== entry.name || p.level !== entry.level || nextIsGm !== entry.isGm) {
+        if (
+          p.name !== entry.name ||
+          p.level !== entry.level ||
+          nextIsGm !== entry.isGm ||
+          (p.guildName?.trim() ?? '') !== (prevGuildName?.trim() ?? '')
+        ) {
           entry.name = p.name;
           entry.level = p.level;
           entry.isGm = nextIsGm;
-          const nextBanner = createRemoteNameplateBanner(p.name, p.level, nextIsGm);
+          const nextBanner = createRemoteNameplateBanner(p.name, p.level, nextIsGm, p.guildName);
           entry.nameSpriteMat.map = nextBanner.texture;
           entry.nameSpriteMat.needsUpdate = true;
-          const nextH = p.level >= 50 ? 0.56 : 0.48;
-          const nextRatio = nextBanner.worldWidth / Math.max(0.01, nextBanner.worldHeight);
-          entry.nameSprite.position.y = p.level >= 50 ? 0.34 : 0.30;
-          entry.nameSprite.scale.set(nextH * nextRatio, nextH, 1);
+          if (nextIsGm) {
+            const baseH = p.level >= 50 ? 0.56 : 0.48;
+            const basePxH = p.level >= 50 ? 132 : 118;
+            const nextH = nextBanner.worldHeight * 128 * (baseH / basePxH);
+            const nextRatio = nextBanner.worldWidth / Math.max(0.01, nextBanner.worldHeight);
+            entry.nameSprite.position.y = (p.level >= 50 ? 0.34 : 0.30) + (p.guildName?.trim() ? 0.08 : 0);
+            entry.nameSprite.scale.set(nextH * nextRatio, nextH, 1);
+          } else {
+            const scaleFactor = 0.62;
+            entry.nameSprite.position.y = 0.21 + (p.guildName?.trim() ? 0.08 : 0);
+            entry.nameSprite.scale.set(
+              nextBanner.worldWidth * scaleFactor,
+              nextBanner.worldHeight * scaleFactor,
+              1,
+            );
+          }
           entry.nameBanner.dispose();
           entry.nameBanner = nextBanner;
         }
@@ -269,7 +463,7 @@ export class RemotePlayerManager {
       }
     }
 
-    for (const id of this.entries.keys()) {
+    for (const id of Array.from(this.entries.keys())) {
       if (!activeIds.has(id)) {
         this.removePlayer(id);
       }
@@ -341,9 +535,12 @@ export class RemotePlayerManager {
     } else if (ev.action === 'transform') {
       if (entry.char.forceTriggerTransform(ev.toSeraphic)) {
         _s2.set(pos.x, pos.y + 0.9, pos.z);
-        const burstHex = entry.char.characterClass === 'mage'
-          ? (ev.toSeraphic ? 0xc084fc : 0xa855f7)
-          : (ev.toSeraphic ? 0xbae6fd : 0xfde68a);
+        const burstHex =
+          entry.char.characterClass === 'assassin'
+            ? (ev.toSeraphic ? 0xdc2626 : 0x991b1b)
+            : entry.char.characterClass === 'mage'
+              ? (ev.toSeraphic ? 0xc084fc : 0xa855f7)
+              : (ev.toSeraphic ? 0xbae6fd : 0xfde68a);
         this.world?.spawnPunchSparks(
           _s2,
           _up,
@@ -462,6 +659,34 @@ export class RemotePlayerManager {
         noHoming: true,
         visualOnly: true,
       });
+      return;
+    } else if (impact.weapon === 'dagger') {
+      if (entry.char.transformed) {
+        this.skills?.spawnWolfClawImpactVfx(
+          impact.comboStep,
+          impact.worldOrigin,
+          impact.forwardDir,
+          pos,
+          {
+            groundY: pos.y,
+            spawnShockwave: (o, hex) => this.world?.spawnSlamShockwave(o, hex),
+          },
+        );
+        if (impact.isSlideCombo) {
+          this.world?.spawnSlamShockwave(_s1.set(pos.x, pos.y + 0.14, pos.z), 0xdc2626);
+        }
+      } else {
+        const sparkHex = impact.isSlideCombo || impact.comboStep === 3 ? 0xf43f5e : 0xdc2626;
+        this.world?.spawnPunchSparks(
+          impact.worldOrigin,
+          impact.forwardDir,
+          impact.isSlideCombo || impact.comboStep === 3 ? 22 : 14,
+          sparkHex,
+        );
+        if (impact.isSlideCombo) {
+          this.world?.spawnSlamShockwave(_s1.set(pos.x, pos.y + 0.14, pos.z), 0xdc2626);
+        }
+      }
       return;
     }
 
@@ -628,6 +853,30 @@ export class RemotePlayerManager {
         facing,
         targetCenter,
         monsters,
+        {
+          visualOnly: true,
+          groundY: gy,
+          beatIndex,
+          getLeftHandPos,
+          getRightHandPos,
+        },
+      );
+      return;
+    }
+
+    if (
+      ev.kit === 'normal_dagger' ||
+      ev.kit === 'seraph_dagger' ||
+      (ev.skillId && ev.skillId.startsWith('assassin_'))
+    ) {
+      const targetCenter = this.resolveSkillTargetCenter(entry, 5.5, _s4);
+      const gy = this.world.surfaceHeightAt(targetCenter.x, targetCenter.z, pos.y + 1.5);
+      this.skills.spawnAssassinSkillVfx(
+        ev.skillId ?? (ev.kit === 'seraph_dagger' ? `assassin_wolf_${ev.slot}` : `assassin_dagger_${ev.slot}`),
+        ev.beat,
+        ev.worldOrigin,
+        facing,
+        targetCenter,
         {
           visualOnly: true,
           groundY: gy,
@@ -990,11 +1239,25 @@ export class RemotePlayerManager {
 
       if (entry.char.consumeTransformBurstEvent()) {
         const isMage = entry.char.characterClass === 'mage';
+        const isAssassin = entry.char.characterClass === 'assassin';
         if (entry.char.transformed) {
-          this.world?.spawnSlamShockwave(_s1.set(pos.x, pos.y + 0.06, pos.z), isMage ? 0xc084fc : 0x7dd3fc);
-          this.world?.spawnPunchSparks(_s1.set(pos.x, pos.y + 1.25, pos.z), _up, 32, isMage ? 0xe879f9 : 0xfef08a);
+          this.world?.spawnSlamShockwave(
+            _s1.set(pos.x, pos.y + 0.06, pos.z),
+            isAssassin ? 0xdc2626 : isMage ? 0xc084fc : 0x7dd3fc,
+          );
+          this.world?.spawnPunchSparks(
+            _s1.set(pos.x, pos.y + 1.25, pos.z),
+            _up,
+            32,
+            isAssassin ? 0xf43f5e : isMage ? 0xe879f9 : 0xfef08a,
+          );
         } else {
-          this.world?.spawnPunchSparks(_s1.set(pos.x, pos.y + 1.15, pos.z), _up, 16, isMage ? 0xc084fc : 0xbae6fd);
+          this.world?.spawnPunchSparks(
+            _s1.set(pos.x, pos.y + 1.15, pos.z),
+            _up,
+            16,
+            isAssassin ? 0xdc2626 : isMage ? 0xc084fc : 0xbae6fd,
+          );
         }
       }
 

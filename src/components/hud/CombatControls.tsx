@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bug, Lock, Play, Sparkles } from 'lucide-react';
+import { Ban, Lock } from 'lucide-react';
 import type { WeaponMode } from '../../game/character';
 import type { CharacterClass } from '../../game/mapData';
 import type { QualityLevel, SkillHotbarsConfig } from '../../game/settings';
@@ -51,6 +51,7 @@ interface CombatControlsProps {
   divineElixirHotRemaining?: number;
   playerHp?: number;
   playerMaxHp?: number;
+  pvpActive?: boolean;
   skillKit: SkillKitId;
   skillCooldowns: [number, number, number, number];
   skillMaxCooldowns: [number, number, number, number];
@@ -109,6 +110,7 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
   divineElixirHotRemaining = 0,
   playerHp = 100,
   playerMaxHp = 100,
+  pvpActive = false,
   skillCooldowns,
   skillMaxCooldowns,
   onToggleTransform,
@@ -134,10 +136,10 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
   const [elixirPressed, setElixirPressed] = useState(false);
   const [pressedSlotIdx, setPressedSlotIdx] = useState<number | null>(null);
   const [draggingSlot, setDraggingSlot] = useState<HotbarSlotDrag | null>(null);
-  const [debugOpen, setDebugOpen] = useState(false);
 
   const isBow = characterClass === 'elf' || weaponMode === 'bow';
   const isOrb = characterClass === 'mage' || weaponMode === 'orb';
+  const isAssassin = characterClass === 'assassin' || weaponMode === 'dagger';
   const isRanged = isBow || isOrb;
   const activeForm: 'normal' | 'seraph' = isTransformed ? 'seraph' : 'normal';
   const defaultSkills = getSkillsForClassAndForm(characterClass, activeForm);
@@ -145,34 +147,67 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
     ? skillHotbars[characterClass][activeForm]
     : defaultSkills.map((s) => s.id);
 
-  const debugNormalSkills = getSkillsForClassAndForm(characterClass, 'normal');
-  const debugSeraphSkills = getSkillsForClassAndForm(characterClass, 'seraph');
-
   const hpCdActive = hpPotionCooldown > 0.05;
   const hpCdRatio = Math.min(1, Math.max(0, hpPotionCooldown / Math.max(0.1, hpPotionMaxCooldown)));
-  const hpHotActive = hpPotionHotRemaining > 0.05;
-  const canDrinkHpPotion = hpPotions > 0 && playerHp < playerMaxHp && !hpCdActive;
+  const hpHotActive = !pvpActive && hpPotionHotRemaining > 0.05;
+  const canDrinkHpPotion = !pvpActive && hpPotions > 0 && playerHp < playerMaxHp && !hpCdActive;
 
   const elixirCdActive = divineElixirCooldown > 0.05;
   const elixirCdRatio = Math.min(1, Math.max(0, divineElixirCooldown / Math.max(0.1, divineElixirMaxCooldown)));
-  const elixirHotActive = divineElixirHotRemaining > 0.05;
-  const canDrinkElixir = divineElixirs > 0 && playerHp < playerMaxHp && !elixirCdActive;
+  const elixirHotActive = !pvpActive && divineElixirHotRemaining > 0.05;
+  const canDrinkElixir = !pvpActive && divineElixirs > 0 && playerHp < playerMaxHp && !elixirCdActive;
 
   const canActivateTransform = isTransformed || (transformUnlocked && transformScrolls > 0);
 
   return (
     <div className="pointer-events-none flex min-w-0 flex-1 items-end justify-end gap-1 portrait:gap-1 landscape:gap-[clamp(3px,0.7vw,12px)]">
-      {/* Left Wing of Right Cluster: Chat Panel Stacked Directly Above Enlarged Skill Hotbar (floats cleanly above thumb row in portrait) */}
-      <div className="flex min-w-0 shrink flex-col items-stretch gap-1 portrait:fixed portrait:inset-x-[max(0.5rem,env(safe-area-inset-left))] portrait:bottom-[calc(max(0.45rem,env(safe-area-inset-bottom))+clamp(108px,28vw,136px))] portrait:z-20 portrait:items-center landscape:gap-1.5">
-        {chatSlot && <div className="flex w-full justify-center portrait:max-w-[360px]">{chatSlot}</div>}
+      {/* Screen-Centered Chat Stack + Tight Compact Ornate Skill Hotbar (4458.png) */}
+      <div className="pointer-events-none fixed left-1/2 z-20 flex w-fit max-w-[98vw] -translate-x-1/2 flex-col items-center gap-1 portrait:bottom-[calc(max(0.45rem,env(safe-area-inset-bottom))+clamp(108px,26vw,132px))] landscape:bottom-[max(0.45rem,env(safe-area-inset-bottom))]">
+        {chatSlot && <div className="flex w-full justify-center">{chatSlot}</div>}
 
-        {/* Snug, Dimensional Ornate Skill Hotbar */}
+        {/* Tightly Fitted, Center-Aligned Ornate Skill Hotbar with 4458 Frame */}
         <div
-          className={`pointer-events-auto flex w-fit max-w-full items-center justify-start gap-1 overflow-x-auto self-end rounded-xl px-1.5 pb-2.5 pt-1.5 portrait:max-w-[96vw] portrait:self-center portrait:px-1.5 landscape:gap-[clamp(2px,0.45vw,8px)] landscape:px-[clamp(5px,0.8vw,12px)] landscape:pb-2.5 landscape:pt-1.5 ${
-            isDivine ? 'knight-skillbar-bg-divine' : 'knight-skillbar-bg'
+          className={`pointer-events-auto relative flex w-fit max-w-[96vw] items-center justify-center gap-[2px] px-[clamp(24px,min(3.3vw,7.2dvh),42px)] py-[clamp(6px,min(0.85vw,1.85dvh),11px)] landscape:gap-[clamp(2px,0.22vw,4px)] ${
+            isDivine
+              ? isAssassin
+                ? 'drop-shadow-[0_0_16px_rgba(244,63,94,0.72)]'
+                : 'drop-shadow-[0_0_16px_rgba(56,189,248,0.62)]'
+              : 'drop-shadow-[0_8px_20px_rgba(0,0,0,0.9)]'
           }`}
-          aria-label={isTransformed ? 'แถบสกิลแปลงร่าง 4 ช่อง' : 'แถบสกิลหลัก'}
+          aria-label={
+            isTransformed
+              ? isAssassin
+                ? 'แถบสกิลร่างเงาหมาป่า 4 ช่อง'
+                : 'แถบสกิลแปลงร่าง 4 ช่อง'
+              : 'แถบสกิลหลัก'
+          }
         >
+          {/* Proportional 3-Slice + Center Emblem 4458 Background */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 flex items-stretch select-none"
+          >
+            <img
+              src="/ui/hud_4390/skillbar_left_4458.png"
+              alt=""
+              draggable={false}
+              className="h-full w-auto shrink-0 select-none"
+            />
+            <div className="h-full min-w-0 flex-1 bg-[url('/ui/hud_4390/skillbar_mid_4458.png')] bg-[length:auto_100%] bg-left bg-repeat-x" />
+            <img
+              src="/ui/hud_4390/skillbar_right_4458.png"
+              alt=""
+              draggable={false}
+              className="h-full w-auto shrink-0 select-none"
+            />
+            <img
+              src="/ui/hud_4390/skillbar_center_4458.png"
+              alt=""
+              draggable={false}
+              className="absolute left-1/2 top-0 h-full w-auto -translate-x-1/2 select-none"
+            />
+          </div>
+
           {hotbarSkillIds.map((skillId, idx) => {
             const sk = getSkillById(skillId);
             const slotNum = idx + 1;
@@ -269,11 +304,13 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
                     : `ช่องสกิลว่าง [${slotNum}]`
                 }
                 aria-label={sk ? `สกิล ${slotNum}: ${sk.nameTh}` : `ช่องสกิลว่าง ${slotNum}`}
-                className={`tactile-hud-btn relative aspect-[142/137] h-[clamp(26px,8.2vw,44px)] w-[clamp(27px,8.5vw,46px)] landscape:h-[clamp(25px,min(3.85vw,8.8dvh),58px)] landscape:w-[clamp(26px,min(4.0vw,9.2dvh),60px)] shrink-0 focus-visible:outline-2 focus-visible:outline-amber-300 ${
+                className={`tactile-hud-btn relative z-10 aspect-[142/137] h-[clamp(23px,min(3.1vw,6.8dvh),40px)] w-[clamp(24px,min(3.2vw,7.0dvh),42px)] shrink-0 focus-visible:outline-2 focus-visible:outline-amber-300 ${
                   !sk
-                    ? 'opacity-75'
+                    ? 'opacity-80'
                     : isLearned && isDivine
-                      ? 'drop-shadow-[0_0_8px_rgba(56,189,248,0.65)]'
+                      ? isAssassin
+                        ? 'drop-shadow-[0_0_8px_rgba(244,63,94,0.75)]'
+                        : 'drop-shadow-[0_0_8px_rgba(56,189,248,0.65)]'
                       : ''
                 }`}
                 style={{ transform: isPressed ? 'scale(0.89)' : 'scale(1)' }}
@@ -320,11 +357,15 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
                 {/* Bottom-Center Rotated Diamond Slot Index Badge */}
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute -bottom-[5px] left-1/2 z-20 flex h-[13px] w-[13px] -translate-x-1/2 rotate-45 items-center justify-center rounded-[2px] sm:-bottom-[6px] sm:h-[16px] sm:w-[16px] ${
-                    isDivine ? 'knight-slot-diamond-divine' : 'knight-slot-diamond'
+                  className={`pointer-events-none absolute -bottom-[4px] left-1/2 z-20 flex h-[11px] w-[11px] -translate-x-1/2 rotate-45 items-center justify-center rounded-[2px] sm:-bottom-[5px] sm:h-[13px] sm:w-[13px] ${
+                    isDivine
+                      ? isAssassin
+                        ? 'border border-rose-300 bg-rose-950 shadow-[0_0_6px_rgba(244,63,94,0.85)]'
+                        : 'knight-slot-diamond-divine'
+                      : 'knight-slot-diamond'
                   }`}
                 >
-                  <span className="font-display -rotate-45 text-[9px] font-black leading-none text-amber-100">
+                  <span className="font-display -rotate-45 text-[8.5px] font-black leading-none text-amber-100">
                     {slotNum}
                   </span>
                 </span>
@@ -340,10 +381,14 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
           {onUseDivineElixir && (
             <button
               type="button"
-              disabled={!canDrinkElixir}
+              disabled={!pvpActive && !canDrinkElixir}
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                if (pvpActive) {
+                  onUseDivineElixir();
+                  return;
+                }
                 if (!canDrinkElixir) return;
                 setElixirPressed(true);
                 onUseDivineElixir();
@@ -351,14 +396,24 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
               onPointerUp={() => setElixirPressed(false)}
               onPointerLeave={() => setElixirPressed(false)}
               onPointerCancel={() => setElixirPressed(false)}
-              aria-label={`ฟื้นฟูเซราฟิมสวรรค์ (G) · ฟื้น 50% นาน 3 วิ · คงเหลือ ${divineElixirs}`}
-              title={`ฟื้นฟูเซราฟิมสวรรค์ [G] · ฟื้น HP 50% นาน 3 วิ (คูลดาวน์ 10 วิ · คงเหลือ ${divineElixirs})`}
+              aria-label={
+                pvpActive
+                  ? 'ถูกล็อคระหว่าง PVP (ห้ามฟื้นฟูเลือด)'
+                  : `ฟื้นฟูเซราฟิมสวรรค์ (G) · ฟื้น 50% นาน 3 วิ · คงเหลือ ${divineElixirs}`
+              }
+              title={
+                pvpActive
+                  ? 'สถานะ PVP: ห้ามใช้ยาฟื้นฟูพลังชีวิตทุกชนิด'
+                  : `ฟื้นฟูเซราฟิมสวรรค์ [G] · ฟื้น HP 50% นาน 3 วิ (คูลดาวน์ 10 วิ · คงเหลือ ${divineElixirs})`
+              }
               className={`tactile-hud-btn knight-hud-circle-ring pointer-events-auto relative aspect-square w-[clamp(25px,7vw,36px)] landscape:w-[clamp(24px,min(3.8vw,7dvh),44px)] shrink-0 rounded-full p-1 focus-visible:outline-2 focus-visible:outline-sky-300 ${
-                elixirHotActive
-                  ? 'knight-hud-circle-ring-divine brightness-120'
-                  : canDrinkElixir
-                    ? 'brightness-110 drop-shadow-[0_0_10px_rgba(56,189,248,0.55)] hover:brightness-120'
-                    : 'cursor-not-allowed opacity-65 grayscale-[30%]'
+                pvpActive
+                  ? 'cursor-not-allowed opacity-55 grayscale border-rose-500/70'
+                  : elixirHotActive
+                    ? 'knight-hud-circle-ring-divine brightness-120'
+                    : canDrinkElixir
+                      ? 'brightness-110 drop-shadow-[0_0_10px_rgba(56,189,248,0.55)] hover:brightness-120'
+                      : 'cursor-not-allowed opacity-65 grayscale-[30%]'
               }`}
               style={{ transform: elixirPressed ? 'scale(0.89)' : 'scale(1)' }}
             >
@@ -369,20 +424,26 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
                   referrerPolicy="no-referrer"
                   draggable={false}
                   className={`block h-full w-full select-none object-contain ${
-                    elixirCdActive ? 'brightness-40 saturate-50' : ''
+                    elixirCdActive || pvpActive ? 'brightness-40 saturate-50' : ''
                   }`}
                 />
-                {elixirCdActive && (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-0 origin-bottom bg-black/70"
-                      style={{ transform: `scaleY(${elixirCdRatio})` }}
-                    />
-                    <span className="font-display absolute inset-0 z-10 flex items-center justify-center text-[clamp(9.5px,1.2vw,12.5px)] font-extrabold tabular-nums text-sky-100 drop-shadow-[0_1px_3px_rgba(0,0,0,1)]">
-                      {divineElixirCooldown.toFixed(1)}
-                    </span>
-                  </>
+                {pvpActive ? (
+                  <span className="absolute inset-0 flex items-center justify-center bg-rose-950/55">
+                    <Ban className="h-4 w-4 text-rose-400" aria-hidden="true" />
+                  </span>
+                ) : (
+                  elixirCdActive && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 origin-bottom bg-black/70"
+                        style={{ transform: `scaleY(${elixirCdRatio})` }}
+                      />
+                      <span className="font-display absolute inset-0 z-10 flex items-center justify-center text-[clamp(9.5px,1.2vw,12.5px)] font-extrabold tabular-nums text-sky-100 drop-shadow-[0_1px_3px_rgba(0,0,0,1)]">
+                        {divineElixirCooldown.toFixed(1)}
+                      </span>
+                    </>
+                  )
                 )}
               </span>
               <span
@@ -400,10 +461,14 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
           {onUseHpPotion && (
             <button
               type="button"
-              disabled={!canDrinkHpPotion}
+              disabled={!pvpActive && !canDrinkHpPotion}
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                if (pvpActive) {
+                  onUseHpPotion();
+                  return;
+                }
                 if (!canDrinkHpPotion) return;
                 setPotionPressed(true);
                 onUseHpPotion();
@@ -411,14 +476,24 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
               onPointerUp={() => setPotionPressed(false)}
               onPointerLeave={() => setPotionPressed(false)}
               onPointerCancel={() => setPotionPressed(false)}
-              aria-label={`ยาฟื้นพลัง HP (H) · ฟื้น 20% นาน 5 วิ · คงเหลือ ${hpPotions}`}
-              title={`ยาฟื้นพลัง HP [H] · ฟื้น 20% นาน 5 วิ (คูลดาวน์ 5 วิ · คงเหลือ ${hpPotions})`}
+              aria-label={
+                pvpActive
+                  ? 'ถูกล็อคระหว่าง PVP (ห้ามฟื้นฟูเลือด)'
+                  : `ยาฟื้นพลัง HP (H) · ฟื้น 20% นาน 5 วิ · คงเหลือ ${hpPotions}`
+              }
+              title={
+                pvpActive
+                  ? 'สถานะ PVP: ห้ามใช้ยาฟื้นฟูพลังชีวิตทุกชนิด'
+                  : `ยาฟื้นพลัง HP [H] · ฟื้น 20% นาน 5 วิ (คูลดาวน์ 5 วิ · คงเหลือ ${hpPotions})`
+              }
               className={`tactile-hud-btn knight-hud-circle-ring pointer-events-auto relative aspect-square w-[clamp(25px,7vw,36px)] landscape:w-[clamp(24px,min(3.8vw,7dvh),44px)] shrink-0 rounded-full p-1 focus-visible:outline-2 focus-visible:outline-rose-300 ${
-                hpHotActive
-                  ? 'brightness-120 drop-shadow-[0_0_14px_rgba(74,222,128,0.9)]'
-                  : canDrinkHpPotion
-                    ? 'brightness-110 drop-shadow-[0_0_10px_rgba(244,63,94,0.55)] hover:brightness-120'
-                    : 'cursor-not-allowed opacity-65 grayscale-[30%]'
+                pvpActive
+                  ? 'cursor-not-allowed opacity-55 grayscale border-rose-500/70'
+                  : hpHotActive
+                    ? 'brightness-120 drop-shadow-[0_0_14px_rgba(74,222,128,0.9)]'
+                    : canDrinkHpPotion
+                      ? 'brightness-110 drop-shadow-[0_0_10px_rgba(244,63,94,0.55)] hover:brightness-120'
+                      : 'cursor-not-allowed opacity-65 grayscale-[30%]'
               }`}
               style={{ transform: potionPressed ? 'scale(0.89)' : 'scale(1)' }}
             >
@@ -429,20 +504,26 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
                   referrerPolicy="no-referrer"
                   draggable={false}
                   className={`block h-full w-full select-none object-contain ${
-                    hpCdActive ? 'brightness-40 saturate-50' : ''
+                    hpCdActive || pvpActive ? 'brightness-40 saturate-50' : ''
                   }`}
                 />
-                {hpCdActive && (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-0 origin-bottom bg-black/65"
-                      style={{ transform: `scaleY(${hpCdRatio})` }}
-                    />
-                    <span className="font-display absolute inset-0 z-10 flex items-center justify-center text-[clamp(9.5px,1.2vw,12.5px)] font-extrabold tabular-nums text-emerald-100 drop-shadow-[0_1px_3px_rgba(0,0,0,1)]">
-                      {hpPotionCooldown.toFixed(1)}
-                    </span>
-                  </>
+                {pvpActive ? (
+                  <span className="absolute inset-0 flex items-center justify-center bg-rose-950/55">
+                    <Ban className="h-4 w-4 text-rose-400" aria-hidden="true" />
+                  </span>
+                ) : (
+                  hpCdActive && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 origin-bottom bg-black/65"
+                        style={{ transform: `scaleY(${hpCdRatio})` }}
+                      />
+                      <span className="font-display absolute inset-0 z-10 flex items-center justify-center text-[clamp(9.5px,1.2vw,12.5px)] font-extrabold tabular-nums text-emerald-100 drop-shadow-[0_1px_3px_rgba(0,0,0,1)]">
+                        {hpPotionCooldown.toFixed(1)}
+                      </span>
+                    </>
+                  )
                 )}
               </span>
               <span
@@ -547,18 +628,24 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
                   ? 'โหมดแปลงร่างถูกล็อค · ทำเควสหัวหน้าหมู่บ้านที่ Lv.30'
                   : isTransformed
                     ? `คืนร่างปกติ (R) · เหลือ ${formatCountdown(Math.ceil(transformRemainingSec))}`
-                    : `แปลงร่างเทวปีก (R) · ใบคัมภีร์ ${transformScrolls} ใบ`
+                    : isAssassin
+                      ? `แปลงร่างเงาหมาป่าทมิฬ (R) · ใบคัมภีร์ ${transformScrolls} ใบ`
+                      : `แปลงร่างเทวปีก (R) · ใบคัมภีร์ ${transformScrolls} ใบ`
               }
               title={
                 !transformUnlocked && !isTransformed
                   ? 'โหมดแปลงร่างถูกล็อค (ต้อง Lv.30 และทำเควสหัวหน้าหมู่บ้าน)'
                   : isTransformed
                     ? `คืนร่าง (R) · เหลือ ${formatCountdown(Math.ceil(transformRemainingSec))}`
-                    : `แปลงร่างเทวปีก (R) · ใช้ใบคัมภีร์ 1 ใบ (มี ${transformScrolls} ใบ)`
+                    : isAssassin
+                      ? `แปลงร่างเงาหมาป่าทมิฬ (R) · ใช้ใบคัมภีร์ 1 ใบ (มี ${transformScrolls} ใบ)`
+                      : `แปลงร่างเทวปีก (R) · ใช้ใบคัมภีร์ 1 ใบ (มี ${transformScrolls} ใบ)`
               }
               className={`tactile-hud-btn pointer-events-auto relative aspect-[221/206] w-[clamp(40px,11.6vw,52px)] landscape:w-[clamp(40px,min(6.0vw,11.6dvh),78px)] shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-sky-300 ${
                 isDivine
-                  ? 'brightness-120 drop-shadow-[0_0_16px_rgba(56,189,248,0.9)]'
+                  ? isAssassin
+                    ? 'brightness-120 drop-shadow-[0_0_16px_rgba(244,63,94,0.92)]'
+                    : 'brightness-120 drop-shadow-[0_0_16px_rgba(56,189,248,0.9)]'
                   : !transformUnlocked
                     ? 'opacity-60 grayscale-[75%] drop-shadow-[0_4px_10px_rgba(0,0,0,0.85)]'
                     : canActivateTransform
@@ -587,7 +674,9 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
                 aria-hidden="true"
                 className={`font-display pointer-events-none absolute right-1 top-0.5 rounded border px-1 text-[7.5px] font-extrabold leading-tight ${
                   isDivine
-                    ? 'border-sky-200 bg-sky-950/95 text-sky-200'
+                    ? isAssassin
+                      ? 'border-rose-300 bg-rose-950/95 text-rose-200'
+                      : 'border-sky-200 bg-sky-950/95 text-sky-200'
                     : 'border-amber-300/80 bg-stone-950/95 text-amber-200'
                 }`}
               >
@@ -609,7 +698,11 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
               ) : transformRemainingSec > 0 ? (
                 <span
                   aria-hidden="true"
-                  className="font-display pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 whitespace-nowrap rounded border border-sky-300/90 bg-sky-950/95 px-1.5 text-[7.5px] font-extrabold text-sky-100 tabular-nums"
+                  className={`font-display pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 whitespace-nowrap rounded border px-1.5 text-[7.5px] font-extrabold tabular-nums ${
+                    isAssassin
+                      ? 'border-rose-300/90 bg-rose-950/95 text-rose-100'
+                      : 'border-sky-300/90 bg-sky-950/95 text-sky-100'
+                  }`}
                 >
                   {formatCountdown(Math.ceil(transformRemainingSec))}
                 </span>
@@ -634,9 +727,13 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
                   ? 'โจมตีระยะไกล (ยิงเวทจากคฑา)'
                   : isBow
                     ? 'โจมตีระยะไกล (ยิงธนู)'
-                    : armorEquipped || isDivine
-                      ? 'โจมตี (ฟันดาบคู่)'
-                      : 'โจมตี'
+                    : isAssassin
+                      ? isTransformed
+                        ? 'โจมตี (กรงเล็บเงาหมาป่า)'
+                        : 'โจมตี (กริชคู่)'
+                      : armorEquipped || isDivine
+                        ? 'โจมตี (ฟันดาบคู่)'
+                        : 'โจมตี'
               }
               className={`tactile-hud-btn pointer-events-auto relative aspect-[308/310] w-[clamp(54px,15.5vw,70px)] landscape:w-[clamp(54px,min(8.2vw,15.8dvh),106px)] shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-amber-300 ${
                 isSliding
@@ -646,7 +743,9 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
                     : isPlunging
                       ? 'drop-shadow-[0_0_14px_rgba(103,232,249,0.8)]'
                       : isDivine
-                        ? 'drop-shadow-[0_0_16px_rgba(56,189,248,0.85)]'
+                        ? isAssassin
+                          ? 'drop-shadow-[0_0_16px_rgba(244,63,94,0.88)]'
+                          : 'drop-shadow-[0_0_16px_rgba(56,189,248,0.85)]'
                         : 'drop-shadow-[0_5px_14px_rgba(0,0,0,0.9)] hover:brightness-110'
               }`}
               style={{ transform: attackPressed ? 'scale(0.90)' : 'scale(1)' }}
@@ -685,7 +784,9 @@ export const CombatControls: React.FC<CombatControlsProps> = React.memo(({
                       className={`h-1.5 w-1.5 rotate-45 transition-colors duration-150 ${
                         comboStep === step
                           ? isDivine
-                            ? 'bg-sky-300 shadow-[0_0_6px_rgba(125,211,252,0.95)]'
+                            ? isAssassin
+                              ? 'bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.95)]'
+                              : 'bg-sky-300 shadow-[0_0_6px_rgba(125,211,252,0.95)]'
                             : 'bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.95)]'
                           : 'bg-amber-200/25'
                       }`}

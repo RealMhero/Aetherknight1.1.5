@@ -12,7 +12,7 @@ import {
   type MonsterKind,
   SPECIAL_OPTION_RARITY_META,
 } from '../../game/progression';
-import { ELF_CLASS_LOGO_URL, KNIGHT_CLASS_LOGO_URL, MAGE_CLASS_LOGO_URL, resolveAssetUrl } from '../../config/assetManifest';
+import { ASSASSIN_CLASS_LOGO_URL, ELF_CLASS_LOGO_URL, KNIGHT_CLASS_LOGO_URL, MAGE_CLASS_LOGO_URL, resolveAssetUrl } from '../../config/assetManifest';
 import { BagItemIcon } from './BagItemIcon';
 import { KnightCrestIcon, OrnateModalFrame } from './OrnateModalFrame';
 
@@ -73,9 +73,11 @@ export const PlayerStatusFrame: React.FC<PlayerStatusFrameProps> = React.memo(({
   isGmAccount = false,
 }) => {
   const hpPct = Math.max(0, Math.min(100, (playerHp / Math.max(1, playerMaxHp)) * 100));
-  const expPct = Math.max(0, Math.min(100, (playerExp / Math.max(1, playerExpToNext)) * 100));
-  const isCriticalHp = hpPct <= 28;
   const isMaxLevel = playerLevel >= MAX_PLAYER_LEVEL;
+  const expPct = isMaxLevel
+    ? 100
+    : Math.max(0, Math.min(100, (playerExp / Math.max(1, playerExpToNext)) * 100));
+  const isCriticalHp = hpPct <= 28;
   const [trailHpPct, setTrailHpPct] = useState(hpPct);
 
   useEffect(() => {
@@ -85,13 +87,15 @@ export const PlayerStatusFrame: React.FC<PlayerStatusFrameProps> = React.memo(({
 
   return (
     <div
-      className={`pointer-events-none relative order-1 shrink-0 select-none ${
+      className={`pointer-events-none relative shrink-0 select-none ${
         isGmAccount
           ? 'drop-shadow-[0_0_16px_rgba(239,68,68,0.85)]'
           : isMaxLevel
             ? 'drop-shadow-[0_0_16px_rgba(251,191,36,0.72)]'
             : isDivine
-              ? 'drop-shadow-[0_0_12px_rgba(56,189,248,0.45)]'
+              ? characterClass === 'assassin'
+                ? 'drop-shadow-[0_0_12px_rgba(244,63,94,0.55)]'
+                : 'drop-shadow-[0_0_12px_rgba(56,189,248,0.45)]'
               : 'drop-shadow-[0_6px_14px_rgba(0,0,0,0.75)]'
       } portrait:w-[clamp(146px,44vw,248px)] landscape:w-[clamp(162px,22vw,348px)]`}
     >
@@ -103,37 +107,47 @@ export const PlayerStatusFrame: React.FC<PlayerStatusFrameProps> = React.memo(({
           className="pointer-events-none block h-full w-full select-none object-contain"
         />
 
-        {/* Official Class Emblem inside Level Medallion Socket */}
-        <div className="pointer-events-none absolute left-[15.2%] top-[36.5%] flex h-[25.5%] w-[10.2%] items-center justify-center rounded-full">
+        {/* Official Class Emblem expanded to fit circular medallion + clean Level numeral inside */}
+        <div className="pointer-events-none absolute left-[20.3%] top-[49.3%] flex aspect-square h-[30.8%] -translate-x-1/2 -translate-y-1/2 items-center justify-center overflow-hidden rounded-full">
           <img
             src={
               characterClass === 'mage'
                 ? MAGE_CLASS_LOGO_URL
                 : characterClass === 'elf'
                   ? ELF_CLASS_LOGO_URL
-                  : KNIGHT_CLASS_LOGO_URL
+                  : characterClass === 'assassin'
+                    ? ASSASSIN_CLASS_LOGO_URL
+                    : KNIGHT_CLASS_LOGO_URL
             }
-            alt={characterClass === 'mage' ? 'Mage' : characterClass === 'elf' ? 'Elf' : 'Knight'}
+            alt={
+              characterClass === 'mage'
+                ? 'Mage'
+                : characterClass === 'elf'
+                  ? 'Elf'
+                  : characterClass === 'assassin'
+                    ? 'Assassin'
+                    : 'Knight'
+            }
             referrerPolicy="no-referrer"
             draggable={false}
-            className="pointer-events-none h-full w-full select-none object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]"
+            className="pointer-events-none h-full w-full scale-[1.16] select-none object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]"
           />
-        </div>
-
-        {/* Level Badge positioned cleanly above Nameplate */}
-        <div className="pointer-events-none absolute left-[35.0%] top-[15.2%] flex h-[13.2%] w-[34.5%] items-center justify-center">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[44%] bg-gradient-to-t from-black/85 via-black/45 to-transparent"
+          />
           <span
-            className={`font-display rounded-full border px-2 py-[1px] text-[clamp(7px,0.85vw,10.5px)] font-black leading-none tracking-wider tabular-nums shadow-[0_2px_6px_rgba(0,0,0,0.88)] ${
+            className={`font-display pointer-events-none absolute inset-x-0 bottom-[6%] text-center text-[clamp(9.5px,1.2vw,14.5px)] font-black leading-none tracking-tight tabular-nums ${
               isGmAccount
-                ? 'border-red-400/90 bg-red-950/90 text-red-200'
+                ? 'text-rose-100 [text-shadow:0_1.5px_1.5px_#000,0_-1px_1px_rgba(0,0,0,0.9),1px_0_1px_rgba(0,0,0,0.9),-1px_0_1px_rgba(0,0,0,0.9),0_0_8px_rgba(239,68,68,0.85)]'
                 : isMaxLevel
-                  ? 'border-amber-200/95 bg-amber-900/90 text-amber-200'
+                  ? 'text-amber-200 [text-shadow:0_1.5px_1.5px_#000,0_-1px_1px_rgba(0,0,0,0.9),1px_0_1px_rgba(0,0,0,0.9),-1px_0_1px_rgba(0,0,0,0.9),0_0_8px_rgba(251,191,36,0.9)]'
                   : isDivine
-                    ? 'border-sky-300/85 bg-sky-950/90 text-sky-200'
-                    : 'border-amber-400/80 bg-stone-950/90 text-amber-200'
+                    ? 'text-sky-100 [text-shadow:0_1.5px_1.5px_#000,0_-1px_1px_rgba(0,0,0,0.9),1px_0_1px_rgba(0,0,0,0.9),-1px_0_1px_rgba(0,0,0,0.9),0_0_7px_rgba(56,189,248,0.75)]'
+                    : 'text-[#fff4cc] [text-shadow:0_1.5px_1.5px_#000,0_-1px_1px_rgba(0,0,0,0.9),1px_0_1px_rgba(0,0,0,0.9),-1px_0_1px_rgba(0,0,0,0.9),0_0_6px_rgba(245,158,11,0.65)]'
             }`}
           >
-            Lv.{playerLevel}
+            {playerLevel}
           </span>
         </div>
 
@@ -162,7 +176,7 @@ export const PlayerStatusFrame: React.FC<PlayerStatusFrameProps> = React.memo(({
               ? `[GM] ${playerName || 'GM'}`
               : isMaxLevel
                 ? `👑 ${playerName || 'SOVEREIGN'}`
-                : playerName || (isDivine ? 'SERAPH' : 'KNIGHT')}
+                : playerName || (isDivine ? (characterClass === 'assassin' ? 'SHADOW WOLF' : 'SERAPH') : characterClass === 'assassin' ? 'ASSASSIN' : 'KNIGHT')}
           </span>
         </div>
 
@@ -179,7 +193,9 @@ export const PlayerStatusFrame: React.FC<PlayerStatusFrameProps> = React.memo(({
               background: isCriticalHp
                 ? 'linear-gradient(180deg, #fb7185 0%, #dc2626 55%, #7f1d1d 100%)'
                 : isDivine
-                  ? 'linear-gradient(180deg, #7dd3fc 0%, #0284c7 55%, #0c4a6e 100%)'
+                  ? characterClass === 'assassin'
+                    ? 'linear-gradient(180deg, #fb7185 0%, #be123c 55%, #450a0a 100%)'
+                    : 'linear-gradient(180deg, #7dd3fc 0%, #0284c7 55%, #0c4a6e 100%)'
                   : 'linear-gradient(180deg, #f87171 0%, #dc2626 52%, #7f1d1d 100%)',
             }}
           />
@@ -199,7 +215,7 @@ export const PlayerStatusFrame: React.FC<PlayerStatusFrameProps> = React.memo(({
             }}
           />
           <span className="absolute inset-0 flex items-center justify-center text-[clamp(5.5px,0.68vw,8.5px)] font-extrabold leading-none text-amber-50 tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,1)]">
-            {playerExp}/{playerExpToNext}
+            {isMaxLevel ? '100%' : `${expPct.toFixed(1)}%`}
           </span>
         </div>
       </div>

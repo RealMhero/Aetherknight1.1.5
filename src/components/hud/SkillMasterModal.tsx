@@ -3,7 +3,12 @@ import { CheckCircle2, Coins, GripVertical, Lock, RotateCcw, Sparkles, Swords } 
 import type { CharacterClass } from '../../game/mapData';
 import type { SkillHotbarsConfig } from '../../game/settings';
 import { getSkillById, getSkillsForClassAndForm, type SkillMetadata } from '../../game/skillConfig';
-import { ELF_CLASS_LOGO_URL, KNIGHT_CLASS_LOGO_URL, MAGE_CLASS_LOGO_URL } from '../../config/assetManifest';
+import {
+  ASSASSIN_CLASS_LOGO_URL,
+  ELF_CLASS_LOGO_URL,
+  KNIGHT_CLASS_LOGO_URL,
+  MAGE_CLASS_LOGO_URL,
+} from '../../config/assetManifest';
 import { SkillIconBadge } from './BagItemIcon';
 import { OrnateModalFrame } from './OrnateModalFrame';
 
@@ -81,17 +86,21 @@ export const SkillMasterModal: React.FC<SkillMasterModalProps> = React.memo(
     };
 
     const classLabel =
-      characterClass === 'mage'
-        ? 'จอมเวทอสุนีบาต (Arcane Mage)'
-        : characterClass === 'elf'
-          ? 'เอลฟ์นักธนู (Elf Archer)'
-          : 'อัศวินหลวงดาบคู่ (Royal Knight)';
+      characterClass === 'assassin'
+        ? 'แอสซาซินกริชคู่ (Shadow Assassin)'
+        : characterClass === 'mage'
+          ? 'จอมเวทอสุนีบาต (Arcane Mage)'
+          : characterClass === 'elf'
+            ? 'เอลฟ์นักธนู (Elf Archer)'
+            : 'อัศวินหลวงดาบคู่ (Royal Knight)';
     const classLogoUrl =
-      characterClass === 'mage'
-        ? MAGE_CLASS_LOGO_URL
-        : characterClass === 'elf'
-          ? ELF_CLASS_LOGO_URL
-          : KNIGHT_CLASS_LOGO_URL;
+      characterClass === 'assassin'
+        ? ASSASSIN_CLASS_LOGO_URL
+        : characterClass === 'mage'
+          ? MAGE_CLASS_LOGO_URL
+          : characterClass === 'elf'
+            ? ELF_CLASS_LOGO_URL
+            : KNIGHT_CLASS_LOGO_URL;
 
     return (
       <div
@@ -177,7 +186,7 @@ export const SkillMasterModal: React.FC<SkillMasterModalProps> = React.memo(
                   }`}
                 >
                   <Sparkles className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-                  <span>สกิลแปลงร่าง (Seraph · 4)</span>
+                  <span>{characterClass === 'assassin' ? 'สกิลร่างหมาป่า (Wolf · 4)' : 'สกิลแปลงร่าง (Seraph · 4)'}</span>
                 </button>
               </div>
 

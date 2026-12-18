@@ -8,6 +8,7 @@ interface ChatRoomBoxProps {
   wsConnected: boolean;
   onlineCount: number;
   onSendChat: (channel: ChatChannel, text: string) => void;
+  onSelectSender?: (senderName: string, senderId?: string) => void;
 }
 
 const CHAT_TABS: ReadonlyArray<{ id: ChatChannel; label: string }> = [
@@ -27,7 +28,7 @@ const CHANNEL_TAG: Record<ChatChannel, { label: string; colorClass: string }> = 
 };
 
 export const ChatRoomBox: React.FC<ChatRoomBoxProps> = React.memo(
-  ({ messages, wsConnected, onlineCount, onSendChat }) => {
+  ({ messages, wsConnected, onlineCount, onSendChat, onSelectSender }) => {
     const [activeTab, setActiveTab] = useState<ChatChannel>('all');
     const [draft, setDraft] = useState('');
     const [minimized, setMinimized] = useState(false);
@@ -80,13 +81,13 @@ export const ChatRoomBox: React.FC<ChatRoomBoxProps> = React.memo(
 
     return (
       <div
-        className="pointer-events-auto relative hidden w-full min-w-0 max-w-[clamp(210px,36vw,480px)] flex-col self-end min-[520px]:flex landscape:w-[clamp(200px,31vw,430px)]"
+        className="pointer-events-auto relative hidden w-full min-w-0 max-w-[clamp(250px,46vw,580px)] flex-col self-end min-[480px]:flex landscape:w-[clamp(250px,45vw,560px)]"
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
         onKeyUp={(e) => e.stopPropagation()}
       >
         {/* Sliced Ornate Crown Title Header ("ช่องแชท" from 4390.png) */}
-        <div className="pointer-events-none relative mx-auto -mb-[2px] z-10 w-[clamp(108px,18vw,220px)]">
+        <div className="pointer-events-none relative mx-auto -mb-[2px] z-10 w-[clamp(112px,18vw,210px)]">
           <img
             src="/ui/hud_4390/chat_title_crest.png"
             alt="ช่องแชท"
@@ -149,7 +150,7 @@ export const ChatRoomBox: React.FC<ChatRoomBoxProps> = React.memo(
           {/* Scrollable Message Stream */}
           <div
             ref={listRef}
-            className="bag-scroll mx-1.5 mt-1 h-[clamp(34px,7.2dvh,74px)] overflow-y-auto rounded-[4px] border border-[#735329]/70 bg-black/65 px-2 py-1 text-[9.5px] leading-snug sm:text-[10.5px]"
+            className="bag-scroll mx-1.5 mt-1 h-[clamp(60px,14dvh,128px)] overflow-y-auto rounded-[4px] border border-[#735329]/70 bg-black/65 px-2 py-1 text-[10.5px] leading-snug sm:text-[11.5px]"
             aria-live="polite"
           >
             {filteredMessages.length === 0 ? (
@@ -166,15 +167,18 @@ export const ChatRoomBox: React.FC<ChatRoomBoxProps> = React.memo(
                     <div key={msg.id} className="break-words text-amber-50/95">
                       <span className={`font-extrabold ${tag.colorClass}`}>[{tag.label}] </span>
                       {!isSystem && (
-                        <span
-                          className={
+                        <button
+                          type="button"
+                          onClick={() => onSelectSender?.(msg.senderName, msg.senderId)}
+                          title="คลิกเพื่อเลือกเป้าหมายผู้เล่น"
+                          className={`inline text-left hover:underline ${
                             isGmMsg
                               ? 'font-black text-red-400 drop-shadow-[0_0_6px_rgba(239,68,68,0.65)]'
-                              : 'font-bold text-amber-200'
-                          }
+                              : 'font-bold text-amber-200 hover:text-sky-200'
+                          }`}
                         >
                           {isGmMsg ? '[GM] ' : ''}Lv.{msg.senderLevel} {msg.senderName}:{' '}
-                        </span>
+                        </button>
                       )}
                       <span
                         className={
@@ -209,7 +213,7 @@ export const ChatRoomBox: React.FC<ChatRoomBoxProps> = React.memo(
               aria-label="ป้อนข้อความแชท"
               onKeyDown={(e) => e.stopPropagation()}
               onKeyUp={(e) => e.stopPropagation()}
-              className="min-w-0 flex-1 bg-transparent px-1 text-[10px] text-amber-50 placeholder:text-amber-200/45 focus:outline-none sm:text-[10.5px]"
+              className="min-w-0 flex-1 bg-transparent px-1 text-[10.5px] text-amber-50 placeholder:text-amber-200/45 focus:outline-none sm:text-[11.5px]"
             />
             <button
               type="submit"

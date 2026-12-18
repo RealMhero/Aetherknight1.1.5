@@ -71,6 +71,10 @@ interface CachedCharacterAssetSet {
   };
   mageOrbAuraParts: CachedSubMesh[];
   equippedOrbs: Record<ArmorSetTier, CachedSubMesh[]>;
+  assHeroParts: CachedSubMesh[];
+  assSets: Record<ArmorSetTier, CachedSubMesh[]>;
+  assAuraParts: CachedSubMesh[];
+  equippedDaggers: Record<ArmorSetTier, CachedSubMesh[]>;
   bowKillSkillParts: CachedSubMesh[];
   swordAuraSkillParts: CachedSubMesh[];
 }
@@ -1450,7 +1454,9 @@ function bakeCharacterSkinAttributes(
       const bWr = isLeft ? BONE_L_WRIST : BONE_R_WRIST;
 
       const wWrist = 1 - smoothstep(0.865, 0.925, y);
-      const wBelowElbow = 1 - smoothstep(1.155, 1.265, y);
+      const wBelowElbow = isMage
+        ? 1 - smoothstep(1.12, 1.24, y)
+        : 1 - smoothstep(1.155, 1.265, y);
       const wElbow = Math.max(0, wBelowElbow - wWrist);
       const wShoulder = Math.max(0, 1 - wBelowElbow);
 
@@ -2228,9 +2234,9 @@ function extractEquippedSwordParts(sceneRoot: THREE.Object3D, tier?: string): Ca
 
   // Seat fist directly onto the narrow leather-wrapped hilt just below the crossguard base
   const desiredGripFromMin = THREE.MathUtils.clamp(
-    Math.min(scaledGuardBase - 0.052, (scaledPommelTop + scaledGuardBase) * 0.54),
-    0.072,
-    0.165,
+    Math.max(scaledPommelTop + 0.055, scaledGuardBase - 0.054),
+    0.085,
+    0.270,
   );
   const gripRawY = alignedBox.min.y + desiredGripFromMin / scale;
 
@@ -2260,11 +2266,7 @@ function extractEquippedSwordParts(sceneRoot: THREE.Object3D, tier?: string): Ca
     .makeTranslation(offsetX, offsetY, offsetZ)
     .multiply(new THREE.Matrix4().makeScale(scale, scale, scale));
 
-  // Keep lv50 ornate guard comfortably clear of the gauntlet knuckles without pushing the hilt out of the palm
-  if (tier === 'lv50') {
-    const fixMat = new THREE.Matrix4().makeTranslation(0, 0.012, 0);
-    normMat.premultiply(fixMat);
-  }
+  void tier;
 
   for (const part of rawMeshes) {
     part.geometry.applyMatrix4(normMat);
@@ -2276,6 +2278,208 @@ function extractEquippedSwordParts(sceneRoot: THREE.Object3D, tier?: string): Ca
   }
 
   return rawMeshes;
+}
+
+/**
+ * Normalizes Assassin dagger GLBs (`kitlv1..50.glb`) to `~0.56m` along `+Y`,
+ * with the narrow handle grip centered at `(0, 0, 0)` so both right-hand forward grip
+ * and left-hand reverse grip align cleanly without forearm clipping.
+ */
+function extractEquippedDaggerParts(sceneRoot: THREE.Object3D, targetLength = 0.56): CachedSubMesh[] {
+  sceneRoot.updateMatrixWorld(true);
+  const rawMeshes: Array<{ geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }> = [];
+  const totalBox = new THREE.Box3();
+  const meshBox = new THREE.Box3();
+
+  sceneRoot.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    const srcMat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+    const mat = new THREE.MeshStandardMaterial({
+      map: srcMat?.map ?? null,
+      normalMap: srcMat?.normalMap ?? null,
+      roughnessMap: srcMat?.roughnessMap ?? null,
+      metalnessMap: srcMat?.metalnessMap ?? null,
+      emissiveMap: srcMat?.emissiveMap ?? null,
+      color: srcMat?.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
+      emissive: srcMat?.emissive ? srcMat.emissive.clone() : new THREE.Color(0x220408),
+      emissiveIntensity: Math.max(0.25, srcMat?.emissiveIntensity ?? 0.5),
+      metalness: Math.max(0.62, srcMat?.metalness ?? 0.72),
+      roughness: Math.min(0.36, srcMat?.roughness ?? 0.24),
+      envMapIntensity: 1.35,
+      side: THREE.DoubleSide,
+    });
+    if (mat.map) {
+      mat.map.colorSpace = THREE.SRGBColorSpace;
+      mat.map.anisotropy = 8;
+      mat.map.needsUpdate = true;
+    }
+    if (mat.emissiveMap) {
+      mat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+      mat.emissiveMap.needsUpdate = true;
+    }
+
+    const geo = mesh.geometry.clone();
+    geo.applyMatrix4(mesh.matrixWorld);
+    geo.computeBoundingBox();
+    if (geo.boundingBox) {
+      meshBox.copy(geo.boundingBox);
+      totalBox.union(meshBox);
+    }
+    rawMeshes.push({ geometry: geo, material: mat });
+  });
+
+  if (rawMeshes.length === 0 || totalBox.isEmpty()) return [];
+
+  const size = new THREE.Vector3();
+  totalBox.getSize(size);
+  const alignMat = new THREE.Matrix4();
+  if (size.x >= size.y && size.x >= size.z) {
+    alignMat.makeRotationZ(Math.PI * 0.5);
+  } else if (size.z >= size.y && size.z >= size.x) {
+    alignMat.makeRotationX(Math.PI * 0.5);
+  }
+
+  const alignedBox = new THREE.Box3();
+  for (const part of rawMeshes) {
+    part.geometry.applyMatrix4(alignMat);
+    part.geometry.computeBoundingBox();
+    if (part.geometry.boundingBox) alignedBox.union(part.geometry.boundingBox);
+  }
+
+  // Ensure blade tip points toward +Y (narrower tip span vs wider guard/hilt lower end)
+  const yMin = alignedBox.min.y;
+  const yMax = alignedBox.max.y;
+  const yMid = (yMin + yMax) * 0.5;
+  const ySpan = Math.max(0.01, yMax - yMin);
+  let upperRadiusSum = 0;
+  let upperCount = 0;
+  let lowerRadiusSum = 0;
+  let lowerCount = 0;
+  for (const part of rawMeshes) {
+    const pos = part.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+    if (!pos) continue;
+    const step = Math.max(1, Math.floor(pos.count / 220));
+    for (let i = 0; i < pos.count; i += step) {
+      const py = pos.getY(i);
+      const r = Math.hypot(pos.getX(i), pos.getZ(i));
+      if (py > yMid + ySpan * 0.18) {
+        upperRadiusSum += r;
+        upperCount++;
+      } else if (py < yMid - ySpan * 0.18) {
+        lowerRadiusSum += r;
+        lowerCount++;
+      }
+    }
+  }
+  const avgUpper = upperCount > 0 ? upperRadiusSum / upperCount : 0;
+  const avgLower = lowerCount > 0 ? lowerRadiusSum / lowerCount : 0;
+  if (avgLower > 0 && avgUpper > avgLower * 1.15) {
+    const flipMat = new THREE.Matrix4().makeRotationZ(Math.PI);
+    alignedBox.makeEmpty();
+    for (const part of rawMeshes) {
+      part.geometry.applyMatrix4(flipMat);
+      part.geometry.computeBoundingBox();
+      if (part.geometry.boundingBox) alignedBox.union(part.geometry.boundingBox);
+    }
+  }
+
+  const preRotSize = new THREE.Vector3();
+  alignedBox.getSize(preRotSize);
+  if (preRotSize.x > preRotSize.z * 1.35) {
+    const yawMat = new THREE.Matrix4().makeRotationY(Math.PI * 0.5);
+    alignedBox.makeEmpty();
+    for (const part of rawMeshes) {
+      part.geometry.applyMatrix4(yawMat);
+      part.geometry.computeBoundingBox();
+      if (part.geometry.boundingBox) alignedBox.union(part.geometry.boundingBox);
+    }
+  }
+
+  const finalSize = new THREE.Vector3();
+  const finalCenter = new THREE.Vector3();
+  alignedBox.getSize(finalSize);
+  alignedBox.getCenter(finalCenter);
+
+  const scale = targetLength / Math.max(0.05, finalSize.y);
+  const desiredGripFromMin = Math.min(targetLength * 0.28, 0.13);
+  const gripRawY = alignedBox.min.y + desiredGripFromMin / scale;
+
+  let hiltXSum = 0;
+  let hiltZSum = 0;
+  let hiltCnt = 0;
+  const gripBandHalf = 0.025 / scale;
+  for (const part of rawMeshes) {
+    const pos = part.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i++) {
+      if (Math.abs(pos.getY(i) - gripRawY) <= gripBandHalf) {
+        hiltXSum += pos.getX(i);
+        hiltZSum += pos.getZ(i);
+        hiltCnt++;
+      }
+    }
+  }
+  const hiltCenterX = hiltCnt >= 6 ? hiltXSum / hiltCnt : finalCenter.x;
+  const hiltCenterZ = hiltCnt >= 6 ? hiltZSum / hiltCnt : finalCenter.z;
+
+  const normMat = new THREE.Matrix4()
+    .makeTranslation(-hiltCenterX * scale, -alignedBox.min.y * scale - desiredGripFromMin, -hiltCenterZ * scale)
+    .multiply(new THREE.Matrix4().makeScale(scale, scale, scale));
+
+  for (const part of rawMeshes) {
+    part.geometry.applyMatrix4(normMat);
+    if (!part.geometry.getAttribute('normal')) {
+      part.geometry.computeVertexNormals();
+    }
+    part.geometry.computeBoundingBox();
+    part.geometry.computeBoundingSphere();
+  }
+  return rawMeshes;
+}
+
+/**
+ * Extracts `assaura-v1.glb` as a 26-bone skinned translucent dark-crimson Wolf Shadow aura shell
+ * that wraps cleanly around the Assassin body without Z-fighting.
+ */
+function extractAssassinAuraParts(sceneRoot: THREE.Object3D): CachedSubMesh[] {
+  const parts = extractElfBodySubMeshes(sceneRoot, 'aura', true);
+  if (parts.length === 0) return [];
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  for (const part of parts) {
+    const pos = part.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+    const norm = part.geometry.getAttribute('normal') as THREE.BufferAttribute | undefined;
+    if (pos && norm) {
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i);
+        n.fromBufferAttribute(norm, i);
+        if (n.lengthSq() > 0.0001) {
+          n.normalize();
+          p.addScaledVector(n, 0.022);
+          pos.setXYZ(i, p.x, p.y, p.z);
+        }
+      }
+      pos.needsUpdate = true;
+      part.geometry.computeBoundingBox();
+      part.geometry.computeBoundingSphere();
+    }
+
+    part.material = new THREE.MeshStandardMaterial({
+      map: part.material.map ?? null,
+      normalMap: part.material.normalMap ?? null,
+      color: new THREE.Color(0x16090e),
+      emissive: new THREE.Color(0x991b1b),
+      emissiveIntensity: 0.92,
+      metalness: 0.15,
+      roughness: 0.42,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+  }
+  return parts;
 }
 
 function extractSplitWingGeometry(
@@ -2511,12 +2715,12 @@ function prepareElfAPoseGeometry(
 
     // Seed arm/forearm/hand vertices cleanly; distinguish true A-pose (>0.52) from lowered arms like mageaura (<=0.52)
     const isTrueAPose = maxAbsX > 0.52;
-    const seedX = maxAbsX > 0.78 ? 0.60 : !isTrueAPose ? (isMage ? 0.34 : 0.32) : isMage ? 0.47 : 0.44;
+    const seedX = maxAbsX > 0.78 ? 0.60 : !isTrueAPose ? (isMage ? 0.34 : 0.32) : isMage ? 0.45 : 0.44;
     const minSeedY = !isTrueAPose ? (isMage ? 0.825 : 0.68) : isMage ? 0.90 : 0.76;
-    const maxSeedY = !isTrueAPose && isMage ? 1.46 : isMage ? 1.38 : 1.54;
-    const floodMinX = !isTrueAPose ? 0.205 : isMage ? 0.22 : 0.205;
+    const maxSeedY = !isTrueAPose && isMage ? 1.46 : isMage ? 1.46 : 1.54;
+    const floodMinX = !isTrueAPose ? 0.205 : isMage ? 0.215 : 0.205;
     const floodMinY = !isTrueAPose ? (isMage ? 0.805 : 0.66) : isMage ? 0.89 : 0.76;
-    const floodMaxY = !isTrueAPose && isMage ? 1.48 : isMage ? 1.48 : 1.56;
+    const floodMaxY = !isTrueAPose && isMage ? 1.48 : isMage ? 1.53 : 1.56;
     for (let i = 0; i < count; i++) {
       const ax = Math.abs(posAttr.getX(i));
       const y = posAttr.getY(i);
@@ -2543,7 +2747,7 @@ function prepareElfAPoseGeometry(
         let mageRobesClear = true;
         if (isMage) {
           if (isTrueAPose) {
-            const minXHere = vy >= 1.24 ? 0.22 : 0.33;
+            const minXHere = vy >= 1.24 ? 0.215 : 0.33;
             mageRobesClear = vz > -0.155 && vax >= minXHere;
           } else {
             const minXHere = vy >= 1.15 ? 0.215 : 0.275;
@@ -2585,19 +2789,18 @@ function prepareElfAPoseGeometry(
       } else if (isTrueAPose) {
         if (
           ax <= 0.175 ||
-          z <= -0.16 ||
+          z <= -0.165 ||
           y <= 0.88 ||
-          y >= 1.54 ||
-          (y >= 1.49 && ax <= 0.425) ||
-          (y < 1.18 && ax <= 0.31)
+          y >= 1.56 ||
+          (y < 1.21 && ax <= 0.32 && !isTopoArm[u])
         ) {
           field[u] = 0;
           pinned[u] = 1;
-        } else if (isTopoArm[u] && ax >= 0.435 && y <= 1.35) {
+        } else if (isTopoArm[u] && ax >= 0.275 && y <= 1.51) {
           field[u] = 1;
           pinned[u] = 1;
         } else if (isTopoArm[u]) {
-          field[u] = smoothstep(0.185, 0.435, ax) * (1 - smoothstep(1.36, 1.52, y));
+          field[u] = smoothstep(0.185, 0.275, ax);
         } else {
           field[u] = 0;
           if (ax <= 0.25 && y < 1.24) pinned[u] = 1;
@@ -2618,7 +2821,7 @@ function prepareElfAPoseGeometry(
       }
     }
 
-    relaxScalarField(graph, field, pinned, isMage ? 64 : 36);
+    relaxScalarField(graph, field, pinned, isMage ? 22 : 36);
     for (let i = 0; i < count; i++) {
       const w = field[canon[i]];
       armWeights[i] = w;
@@ -2639,13 +2842,15 @@ function prepareElfAPoseGeometry(
 
   // Only fold arms downward if the source model is in an A-pose or T-pose (|x|max > 0.52)
   if (maxAbsX > 0.52) {
-    const targetOutwardRad = 0.055; // ~3.1 deg outward hang -> wrists settle cleanly in natural side rest
+    const targetOutwardRad = isMage ? 0.085 : 0.055; // Clear robe waist on Mage; ~3.1 deg rest hang on Elf
 
     for (const sign of [-1, 1] as const) {
       let sideMaxAbsX = 0;
       let pivXSum = 0;
       let pivYSum = 0;
       let pivCnt = 0;
+      let pivZSum = 0;
+      let pivZCnt = 0;
       for (let i = 0; i < count; i++) {
         const w = armWeights[i];
         const xSigned = posAttr.getX(i) * sign;
@@ -2656,12 +2861,25 @@ function prepareElfAPoseGeometry(
           pivYSum += py;
           pivCnt++;
         }
+        if (isMage && w >= 0.20 && xSigned >= 0.21 && xSigned <= 0.28 && py >= 1.34 && py <= 1.50) {
+          pivZSum += posAttr.getZ(i);
+          pivZCnt++;
+        }
       }
       if (sideMaxAbsX < 0.44) continue;
 
       // Measure actual shoulder joint per GLB so slender Mage/Elf shoulders never pinch inward
-      const pivotAbsX = pivCnt >= 6 ? THREE.MathUtils.clamp(pivXSum / pivCnt, 0.162, 0.230) : 0.205;
-      const pivotY = pivCnt >= 6 ? THREE.MathUtils.clamp(pivYSum / pivCnt, 1.38, 1.49) : 1.448;
+      const pivotAbsX =
+        pivCnt >= 6
+          ? THREE.MathUtils.clamp(pivXSum / pivCnt, isMage ? 0.210 : 0.162, isMage ? 0.245 : 0.230)
+          : isMage
+            ? 0.225
+            : 0.205;
+      const pivotY =
+        pivCnt >= 6
+          ? THREE.MathUtils.clamp(pivYSum / pivCnt, isMage ? 1.39 : 1.38, isMage ? 1.48 : 1.49)
+          : 1.448;
+      const pivotZ = pivZCnt >= 6 ? pivZSum / pivZCnt : -0.010;
 
       let wXSum = 0;
       let wYSum = 0;
@@ -2695,8 +2913,13 @@ function prepareElfAPoseGeometry(
       const signedRotZ = -sign * dropAngle;
       const cosA = Math.cos(signedRotZ);
       const sinA = Math.sin(signedRotZ);
-      // Clamp Z alignment tightly so forearms & wrists never shear forward/backward
-      const shiftZ = THREE.MathUtils.clamp(0.018 - wristZ, -0.032, 0.032);
+      const shoulderShiftZ = isMage
+        ? THREE.MathUtils.clamp(-0.010 - pivotZ, -0.045, 0.045)
+        : 0;
+      // Align wrist smoothly into canonical +0.018 Z so elbows & forearms stay untwisted
+      const shiftZ = isMage
+        ? THREE.MathUtils.clamp(0.018 - (wristZ + shoulderShiftZ), -0.075, 0.065)
+        : THREE.MathUtils.clamp(0.018 - wristZ, -0.032, 0.032);
 
       const wristRadius = Math.hypot(vx, vy);
 
@@ -2711,9 +2934,9 @@ function prepareElfAPoseGeometry(
 
         // Rotate upper-arm, forearm & hand rigidly once outside the deltoid socket
         const rotBlend = isMage
-          ? blend >= 0.90
+          ? blend >= 0.82
             ? 1.0
-            : smoothstep(0.04, 0.90, blend)
+            : smoothstep(0.05, 0.82, blend)
           : blend >= 0.85
             ? 1.0
             : smoothstep(0.06, 0.85, blend);
@@ -2727,8 +2950,10 @@ function prepareElfAPoseGeometry(
 
         const rx = px + dx * cL - dy * sL;
         const ry = pivotY + dx * sL + dy * cL;
-        const alignT = smoothstep(0.24, Math.max(0.36, wristRadius), distArm) * rotBlend;
-        const rz = z0 + shiftZ * alignT;
+        const alignT = isMage
+          ? smoothstep(0.14, Math.max(0.36, wristRadius), distArm) * rotBlend
+          : smoothstep(0.24, Math.max(0.36, wristRadius), distArm) * rotBlend;
+        const rz = z0 + shoulderShiftZ * rotBlend + shiftZ * alignT;
 
         posAttr.setXYZ(i, rx, ry, rz);
 
@@ -4046,7 +4271,23 @@ export async function preloadCharacterGlbModels(
     '/models/orblv40.glb',
     '/models/orblv50.glb',
   ];
-  const allUrls = [...knightUrls, ...elfAndBowUrls, ...mageAndOrbUrls];
+  const assassinUrls = [
+    '/models/ass-hero-v1.glb',
+    '/models/asslv1-v1.glb',
+    '/models/asslv10-v1.glb',
+    '/models/asslv20-v1.glb',
+    '/models/asslv30-v1.glb',
+    '/models/asslv40-v1.glb',
+    '/models/asslv50-v1.glb',
+    '/models/assaura-v1.glb',
+    '/models/kitlv1.glb',
+    '/models/kitlv10.glb',
+    '/models/kitlv20.glb',
+    '/models/kitlv30.glb',
+    '/models/kitlv40.glb',
+    '/models/kitlv50.glb',
+  ];
+  const allUrls = [...knightUrls, ...elfAndBowUrls, ...mageAndOrbUrls, ...assassinUrls];
 
   if (cachedAssets) {
     void preloadOptionalOrbAuraModel();
@@ -4153,6 +4394,23 @@ export async function preloadCharacterGlbModels(
       trackOptional('/models/orblv50.glb', 'โหลดคฑาเวท Lv.50...'),
     ]);
 
+    const assassinPromise = Promise.all([
+      trackOptional('/models/ass-hero-v1.glb', 'โหลดโมเดลนักฆ่าเริ่มต้น...'),
+      trackOptional('/models/asslv1-v1.glb', 'โหลดชุดนักฆ่า Lv.1...'),
+      trackOptional('/models/asslv10-v1.glb', 'โหลดชุดนักฆ่า Lv.10...'),
+      trackOptional('/models/asslv20-v1.glb', 'โหลดชุดนักฆ่า Lv.20...'),
+      trackOptional('/models/asslv30-v1.glb', 'โหลดชุดนักฆ่า Lv.30...'),
+      trackOptional('/models/asslv40-v1.glb', 'โหลดชุดนักฆ่า Lv.40...'),
+      trackOptional('/models/asslv50-v1.glb', 'โหลดชุดนักฆ่า Lv.50...'),
+      trackOptional('/models/assaura-v1.glb', 'โหลดร่างแปลงเงาหมาป่าทมิฬ...'),
+      trackOptional('/models/kitlv1.glb', 'โหลดกริชคู่ Lv.1...'),
+      trackOptional('/models/kitlv10.glb', 'โหลดกริชคู่ Lv.10...'),
+      trackOptional('/models/kitlv20.glb', 'โหลดกริชคู่ Lv.20...'),
+      trackOptional('/models/kitlv30.glb', 'โหลดกริชคู่ Lv.30...'),
+      trackOptional('/models/kitlv40.glb', 'โหลดกริชคู่ Lv.40...'),
+      trackOptional('/models/kitlv50.glb', 'โหลดกริชคู่ Lv.50...'),
+    ]);
+
     const [
       [
         heroScene,
@@ -4209,7 +4467,23 @@ export async function preloadCharacterGlbModels(
         orb40Scene,
         orb50Scene,
       ],
-    ] = await Promise.all([knightPromise, elfPromise, magePromise]);
+      [
+        assHeroScene,
+        assLv1Scene,
+        assLv10Scene,
+        assLv20Scene,
+        assLv30Scene,
+        assLv40Scene,
+        assLv50Scene,
+        assAuraScene,
+        kit1Scene,
+        kit10Scene,
+        kit20Scene,
+        kit30Scene,
+        kit40Scene,
+        kit50Scene,
+      ],
+    ] = await Promise.all([knightPromise, elfPromise, magePromise, assassinPromise]);
 
     const yieldTick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -4253,7 +4527,16 @@ export async function preloadCharacterGlbModels(
       ? extractMageAuraAndWingParts(mageAuraScene)
       : { bodyParts: [], wings: { left: null, right: null } };
 
-      const bow1Parts = bow1Scene ? extractEquippedBowParts(bow1Scene) : [];
+    const assHeroParts = assHeroScene ? extractElfBodySubMeshes(assHeroScene, 'hero', true) : [];
+    const assLv1Parts = assLv1Scene ? extractElfBodySubMeshes(assLv1Scene, 'lv1', true) : [];
+    const assLv10Parts = assLv10Scene ? extractElfBodySubMeshes(assLv10Scene, 'lv10', true) : [];
+    const assLv20Parts = assLv20Scene ? extractElfBodySubMeshes(assLv20Scene, 'lv20', true) : [];
+    const assLv30Parts = assLv30Scene ? extractElfBodySubMeshes(assLv30Scene, 'lv30', true) : [];
+    const assLv40Parts = assLv40Scene ? extractElfBodySubMeshes(assLv40Scene, 'lv40', true) : [];
+    const assLv50Parts = assLv50Scene ? extractElfBodySubMeshes(assLv50Scene, 'lv50', true) : [];
+    const assAuraParts = assAuraScene ? extractAssassinAuraParts(assAuraScene) : [];
+
+    const bow1Parts = bow1Scene ? extractEquippedBowParts(bow1Scene) : [];
     const bow10Parts = bow10Scene ? extractEquippedBowParts(bow10Scene) : [];
     const bow20Parts = bow20Scene ? extractEquippedBowParts(bow20Scene) : [];
     const bow30Parts = bow30Scene ? extractEquippedBowParts(bow30Scene) : [];
@@ -4333,6 +4616,24 @@ export async function preloadCharacterGlbModels(
         lv40: orb40Scene ? extractEquippedStaffParts(orb40Scene, 1.70) : [],
         lv50: orb50Scene ? extractEquippedStaffParts(orb50Scene, 1.72) : [],
       },
+      assHeroParts,
+      assSets: {
+        lv1: assLv1Parts,
+        lv10: assLv10Parts,
+        lv20: assLv20Parts,
+        lv30: assLv30Parts,
+        lv40: assLv40Parts,
+        lv50: assLv50Parts,
+      },
+      assAuraParts,
+      equippedDaggers: {
+        lv1: kit1Scene ? extractEquippedDaggerParts(kit1Scene, 0.52) : [],
+        lv10: kit10Scene ? extractEquippedDaggerParts(kit10Scene, 0.54) : [],
+        lv20: kit20Scene ? extractEquippedDaggerParts(kit20Scene, 0.56) : [],
+        lv30: kit30Scene ? extractEquippedDaggerParts(kit30Scene, 0.58) : [],
+        lv40: kit40Scene ? extractEquippedDaggerParts(kit40Scene, 0.60) : [],
+        lv50: kit50Scene ? extractEquippedDaggerParts(kit50Scene, 0.62) : [],
+      },
       bowKillSkillParts: extractNormalizedBowKillParts(bowKillScene),
       swordAuraSkillParts: extractNormalizedSwordAuraParts(swordAuraScene),
     };
@@ -4359,6 +4660,35 @@ export function createEquippedSwordGlbInstance(tier: ArmorSetTier): {
 
   const root = new THREE.Group();
   root.name = `EquippedSwordGlb_${tier}`;
+  const mats: THREE.Material[] = [];
+
+  for (const part of parts) {
+    const mat = part.material.clone();
+    mats.push(mat);
+    const mesh = new THREE.Mesh(part.geometry, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+    root.add(mesh);
+  }
+
+  return {
+    root,
+    dispose: () => {
+      for (const m of mats) m.dispose();
+      root.removeFromParent();
+    },
+  };
+}
+
+export function createEquippedDaggerGlbInstance(tier: ArmorSetTier): {
+  root: THREE.Group;
+  dispose: () => void;
+} | null {
+  const parts = cachedAssets?.equippedDaggers[tier];
+  if (!parts || parts.length === 0) return null;
+
+  const root = new THREE.Group();
+  root.name = `EquippedDaggerGlb_${tier}`;
   const mats: THREE.Material[] = [];
 
   for (const part of parts) {
@@ -5029,6 +5359,22 @@ export function createGlbCharacterVisuals(
   };
   const mageAuraMeshes = makeSkinnedSlotGroup(cachedAssets.mageAuraParts, true);
 
+  const assHeroMeshes = makeSkinnedSlotGroup(cachedAssets.assHeroParts);
+  const assSetMeshes: Record<ArmorSetTier, THREE.SkinnedMesh[]> = {
+    lv1: makeSkinnedSlotGroup(cachedAssets.assSets.lv1),
+    lv10: makeSkinnedSlotGroup(cachedAssets.assSets.lv10),
+    lv20: makeSkinnedSlotGroup(cachedAssets.assSets.lv20),
+    lv30: makeSkinnedSlotGroup(cachedAssets.assSets.lv30),
+    lv40: makeSkinnedSlotGroup(cachedAssets.assSets.lv40),
+    lv50: makeSkinnedSlotGroup(cachedAssets.assSets.lv50),
+  };
+  const assAuraMeshes = makeSkinnedSlotGroup(cachedAssets.assAuraParts, false);
+  for (const sm of assAuraMeshes) {
+    sm.castShadow = false;
+    sm.receiveShadow = false;
+    sm.renderOrder = 4;
+  }
+
   const makeWingMaterial = (sub: CachedSubMesh): THREE.MeshStandardMaterial => {
     const m = sub.material.clone();
     m.color.setHex(0xffffff);
@@ -5157,8 +5503,9 @@ export function createGlbCharacterVisuals(
       characterClass === 'elf' && Boolean(elfLeftWingMesh || elfRightWingMesh);
     const useMageWings =
       characterClass === 'mage' && Boolean(mageLeftWingMesh || mageRightWingMesh);
-    if (leftWingMesh) leftWingMesh.visible = showWings && !useElfWings && !useMageWings && characterClass !== 'mage';
-    if (rightWingMesh) rightWingMesh.visible = showWings && !useElfWings && !useMageWings && characterClass !== 'mage';
+    const allowWings = showWings && characterClass !== 'mage' && characterClass !== 'assassin';
+    if (leftWingMesh) leftWingMesh.visible = allowWings && !useElfWings && !useMageWings;
+    if (rightWingMesh) rightWingMesh.visible = allowWings && !useElfWings && !useMageWings;
     if (elfLeftWingMesh) elfLeftWingMesh.visible = showWings && useElfWings;
     if (elfRightWingMesh) elfRightWingMesh.visible = showWings && useElfWings;
     if (mageLeftWingMesh) mageLeftWingMesh.visible = showWings && useMageWings;
@@ -5175,31 +5522,62 @@ export function createGlbCharacterVisuals(
   ) => {
     const isElf = characterClass === 'elf';
     const isMage = characterClass === 'mage';
+    const isAssassin = characterClass === 'assassin';
     const useElfAura = isElf && elfAuraMeshes.length > 0;
     const useMageAura = isMage && mageAuraMeshes.length > 0;
+    const useAssAura = isAssassin && assAuraMeshes.length > 0;
     const useElfWings = isElf && Boolean(elfLeftWingMesh || elfRightWingMesh);
     const useMageWings = isMage && Boolean(mageLeftWingMesh || mageRightWingMesh);
 
-    if (auraMesh) auraMesh.visible = transformed && !useElfAura && !useMageAura;
+    if (auraMesh) auraMesh.visible = transformed && !useElfAura && !useMageAura && !isAssassin;
     for (const m of elfAuraMeshes) {
       m.visible = transformed && useElfAura;
     }
     for (const m of mageAuraMeshes) {
       m.visible = transformed && useMageAura;
     }
-    if (leftWingMesh) leftWingMesh.visible = transformed && !useElfWings && !useMageWings && !isMage;
-    if (rightWingMesh) rightWingMesh.visible = transformed && !useElfWings && !useMageWings && !isMage;
+    for (const m of assAuraMeshes) {
+      m.visible = transformed && useAssAura;
+    }
+    if (leftWingMesh) leftWingMesh.visible = transformed && !useElfWings && !useMageWings && !isMage && !isAssassin;
+    if (rightWingMesh) rightWingMesh.visible = transformed && !useElfWings && !useMageWings && !isMage && !isAssassin;
     if (elfLeftWingMesh) elfLeftWingMesh.visible = transformed && useElfWings;
     if (elfRightWingMesh) elfRightWingMesh.visible = transformed && useElfWings;
     if (mageLeftWingMesh) mageLeftWingMesh.visible = transformed && useMageWings;
     if (mageRightWingMesh) mageRightWingMesh.visible = transformed && useMageWings;
 
-    const activeTier = transformed ? null : getActiveBodyArmorTier(armorEquipped, equippedGear);
+    // For Assassin in Wolf Shadow Form, keep active base/armor body underneath the translucent shadow overlay
+    const activeTier =
+      transformed && !isAssassin ? null : getActiveBodyArmorTier(armorEquipped, equippedGear);
 
-    if (isMage) {
+    if (isAssassin) {
       for (const m of elfHeroMeshes) m.visible = false;
+      for (const m of mageHeroMeshes) m.visible = false;
       for (const tier of ARMOR_SET_ORDER) {
         for (const em of elfSetMeshes[tier]) em.visible = false;
+        for (const mm of mageSetMeshes[tier]) mm.visible = false;
+      }
+      const hasAssTier = activeTier !== null && assSetMeshes[activeTier].length > 0;
+      const showAssBase = !hasAssTier && assHeroMeshes.length > 0;
+      for (const m of assHeroMeshes) {
+        m.visible = showAssBase;
+      }
+      if (heroMesh) heroMesh.visible = activeTier === null && assHeroMeshes.length === 0 && !transformed;
+      for (const tier of ARMOR_SET_ORDER) {
+        const amList = assSetMeshes[tier];
+        const km = setMeshes[tier];
+        const showTier = activeTier === tier;
+        for (const am of amList) {
+          am.visible = showTier;
+        }
+        if (km) km.visible = showTier && amList.length === 0 && !transformed;
+      }
+    } else if (isMage) {
+      for (const m of elfHeroMeshes) m.visible = false;
+      for (const m of assHeroMeshes) m.visible = false;
+      for (const tier of ARMOR_SET_ORDER) {
+        for (const em of elfSetMeshes[tier]) em.visible = false;
+        for (const am of assSetMeshes[tier]) am.visible = false;
       }
       const hasMageTier = activeTier !== null && mageSetMeshes[activeTier].length > 0;
       const showMageBase = !transformed && !hasMageTier && mageHeroMeshes.length > 0;
@@ -5218,8 +5596,10 @@ export function createGlbCharacterVisuals(
       }
     } else if (isElf) {
       for (const m of mageHeroMeshes) m.visible = false;
+      for (const m of assHeroMeshes) m.visible = false;
       for (const tier of ARMOR_SET_ORDER) {
         for (const mm of mageSetMeshes[tier]) mm.visible = false;
+        for (const am of assSetMeshes[tier]) am.visible = false;
       }
       const hasElfTier = activeTier !== null && elfSetMeshes[activeTier].length > 0;
       const showElfBase = !transformed && !hasElfTier && elfHeroMeshes.length > 0;
@@ -5239,9 +5619,11 @@ export function createGlbCharacterVisuals(
     } else {
       for (const m of elfHeroMeshes) m.visible = false;
       for (const m of mageHeroMeshes) m.visible = false;
+      for (const m of assHeroMeshes) m.visible = false;
       for (const tier of ARMOR_SET_ORDER) {
         for (const em of elfSetMeshes[tier]) em.visible = false;
         for (const mm of mageSetMeshes[tier]) mm.visible = false;
+        for (const am of assSetMeshes[tier]) am.visible = false;
       }
       if (heroMesh) {
         heroMesh.visible = !transformed && activeTier === null;
@@ -5269,7 +5651,15 @@ export function createGlbCharacterVisuals(
     if (!cachedAssets) return DEFAULT_HAND_GRIP_SOCKETS;
     const isElf = characterClass === 'elf';
     const isMage = characterClass === 'mage';
+    const isAssassin = characterClass === 'assassin';
     if (transformed) {
+      if (isAssassin) {
+        return (
+          pickSocketsFromParts(cachedAssets.assAuraParts) ??
+          pickSocketsFromParts(cachedAssets.assHeroParts) ??
+          DEFAULT_HAND_GRIP_SOCKETS
+        );
+      }
       if (isMage) {
         return pickSocketsFromParts(cachedAssets.mageAuraParts) ?? cachedAssets.auraBody?.handSockets ?? DEFAULT_HAND_GRIP_SOCKETS;
       }
@@ -5280,6 +5670,15 @@ export function createGlbCharacterVisuals(
     }
 
     const activeTier = getActiveBodyArmorTier(armorEquipped, equippedGear);
+    if (isAssassin) {
+      const tierSockets = activeTier ? pickSocketsFromParts(cachedAssets.assSets[activeTier]) : undefined;
+      return (
+        tierSockets ??
+        pickSocketsFromParts(cachedAssets.assHeroParts) ??
+        cachedAssets.hero?.handSockets ??
+        DEFAULT_HAND_GRIP_SOCKETS
+      );
+    }
     if (isMage) {
       const tierSockets = activeTier ? pickSocketsFromParts(cachedAssets.mageSets[activeTier]) : undefined;
       return (

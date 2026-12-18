@@ -29,8 +29,23 @@ export const MAGE_SKILL_SHEET_URL =
 export const MAGE_CLASS_LOGO_URL =
   'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgrhVtID8gYo5_wxhSz4SWLqpukhaJlZe-L3TpgcysZSCEvFUSEOiQEM5aeVJUilH-q7v8uhgCT-pkU7RZhQwk48HkrgcQYkG0goqjszB0pAYXzAb43mcP9uXGREFI5ob_NcNXzAPBQgkrIdNc1KdXObB9r1gJ4GSDdmdrSbCQ56gznCd9ZFSYSn7U_iYaT/s2048/4796.png';
 
+export const ASSASSIN_CLASS_LOGO_URL =
+  'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjViFu1k0RsoqeA4lnPqoDbZ4fwCc9a6P29YSuJnWO5Q3RUbA_9GNhIxN-rzhqztJDgg2cwmj4QBUA0_mnTUiPSOdCJ7D2E6XmItoYcDCV4GhkQddLNA5YUfNXDC05UejoZkowZQX-_kUm9HjyRXppg9EyA_w7GpRvh4zKHP-J9VWYO6iuQEUzCjbIbSKzr/s2048/5129.png';
+
+export const ASSASSIN_CARD_URL =
+  'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhJpZ6y40TlN3kXfyKxmL8wlvhoneXanFJLc026EBrhTnQ86qIkLxRCbDrXgGYagiaDoQyKqJ_bVshW_e5Pcl63ZUFkMm94ybayLgop1FXURMV3iWgnxcCTDWh2gAd5HEe26Vzyj3dkAA-TV3sgj2gaUPowT-LfaMjn-QtDiqxi1cjUr2rcVA438k-jDFSz/s2304/5111.jpg';
+
+export const ASSASSIN_SKILL_SHEET_URL =
+  'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgEb9b6Lmy70Xph-5h75jNIoS6pSEMu5yt2BPzhXoRJsR59DDVWbqBMg7e1bwORC_yOSOUHjkKA0yMl9mUgefVX7ojF0uN-ccRwuO9ctSMDyn2hbSGekteuMGPk4rpbTobqjsA6RJPSMP91RgkeyOgBV9f4kwO9FFcgUO_4eTs21wfYDF15JXuYhK9Y0l93/s2048/5130.png';
+
+export const ASSASSIN_WOLF_SKILL_SHEET_URL =
+  'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgNaEYx0pI4j3LxbpN2exXYqJ2Zt-uVYe1kIUFrh84HXxlm4k1mmjusKyId_6XJJ2f3U5GbItXdHxoPliyZ05gnb6-VFsPdpsWLKxpeWlsJ9RdnsI_I-_cfc_aqN7_MIYNXbGhcGFqXeDOtg13xFtBcfEQJ1IGCltLLjwYYbN_zS_SCDd8ppOvqVY5zk52k/s2048/5131.jpg';
+
 export const ORNATE_BUTTON_BG_URL =
   'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhiuKjTG_3YLfH0NrP78Izm46J0n8_SJQnyGCdbgyKrpJPjPHD2DJ02pqx5WXmxOnex6S6o7f1GyNRJMo7raT_b8KVToSvMEWARYCmvp0pRFbZC9PdBrlDAyItvs4P2dmnFlOVL74N9Hftcjg3guZZzwPKvTQmdIUiuB1HZ7Tlzjp6vn7i6U_DR75pvNG8g/s2688/4458.png';
+
+export const FRIENDS_MENU_ICON_URL =
+  'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhGM3zBP4dcWcQmIVPmRvYnGawTFJXqLUXtCB4GtkMNmD2p5ZaU6mGvTGurtnYSBdet7EHgBRhML9AVvQrNwkMMQeQZKVH-43h_N2oFa7iNhOGkXO15z7kRD6HtqhVd8YlTx-BQX4r3MWuC6owf1HsA2QZQaGkE12IU57tB9n2MCL5VNOIaz16LKgdqdnBg/s2048/4966.png';
 
 export type AssetCategory = 'model' | 'image' | 'audio';
 export type GitHubCdnSource = 'raw' | 'jsdelivr';
@@ -387,6 +402,104 @@ export const MODEL_MANIFEST: Record<string, AssetManifestEntry> = {
     label: 'คฑาเวท Lv.50 (orblv50.glb)',
     approxBytes: 2800000,
   },
+  '/models/ass-hero-v1.glb': {
+    logicalPath: '/models/ass-hero-v1.glb',
+    repoPath: 'public/models/ass-hero-v1.glb',
+    category: 'model',
+    label: 'ตัวละคร Assassin พื้นฐาน (ass-hero-v1.glb)',
+    approxBytes: 12000000,
+  },
+  '/models/asslv1-v1.glb': {
+    logicalPath: '/models/asslv1-v1.glb',
+    repoPath: 'public/models/asslv1-v1.glb',
+    category: 'model',
+    label: 'ชุดเกราะ Assassin Lv.1 (asslv1-v1.glb)',
+    approxBytes: 12500000,
+  },
+  '/models/asslv10-v1.glb': {
+    logicalPath: '/models/asslv10-v1.glb',
+    repoPath: 'public/models/asslv10-v1.glb',
+    category: 'model',
+    label: 'ชุดเกราะ Assassin Lv.10 (asslv10-v1.glb)',
+    approxBytes: 13500000,
+  },
+  '/models/asslv20-v1.glb': {
+    logicalPath: '/models/asslv20-v1.glb',
+    repoPath: 'public/models/asslv20-v1.glb',
+    category: 'model',
+    label: 'ชุดเกราะ Assassin Lv.20 (asslv20-v1.glb)',
+    approxBytes: 14500000,
+  },
+  '/models/asslv30-v1.glb': {
+    logicalPath: '/models/asslv30-v1.glb',
+    repoPath: 'public/models/asslv30-v1.glb',
+    category: 'model',
+    label: 'ชุดเกราะ Assassin Lv.30 (asslv30-v1.glb)',
+    approxBytes: 15500000,
+  },
+  '/models/asslv40-v1.glb': {
+    logicalPath: '/models/asslv40-v1.glb',
+    repoPath: 'public/models/asslv40-v1.glb',
+    category: 'model',
+    label: 'ชุดเกราะ Assassin Lv.40 (asslv40-v1.glb)',
+    approxBytes: 16500000,
+  },
+  '/models/asslv50-v1.glb': {
+    logicalPath: '/models/asslv50-v1.glb',
+    repoPath: 'public/models/asslv50-v1.glb',
+    category: 'model',
+    label: 'ชุดเกราะ Assassin Lv.50 (asslv50-v1.glb)',
+    approxBytes: 17500000,
+  },
+  '/models/kitlv1.glb': {
+    logicalPath: '/models/kitlv1.glb',
+    repoPath: 'public/models/kitlv1.glb',
+    category: 'model',
+    label: 'กริชคู่ Lv.1 (kitlv1.glb)',
+    approxBytes: 2400000,
+  },
+  '/models/kitlv10.glb': {
+    logicalPath: '/models/kitlv10.glb',
+    repoPath: 'public/models/kitlv10.glb',
+    category: 'model',
+    label: 'กริชคู่ Lv.10 (kitlv10.glb)',
+    approxBytes: 2400000,
+  },
+  '/models/kitlv20.glb': {
+    logicalPath: '/models/kitlv20.glb',
+    repoPath: 'public/models/kitlv20.glb',
+    category: 'model',
+    label: 'กริชคู่ Lv.20 (kitlv20.glb)',
+    approxBytes: 2400000,
+  },
+  '/models/kitlv30.glb': {
+    logicalPath: '/models/kitlv30.glb',
+    repoPath: 'public/models/kitlv30.glb',
+    category: 'model',
+    label: 'กริชคู่ Lv.30 (kitlv30.glb)',
+    approxBytes: 2400000,
+  },
+  '/models/kitlv40.glb': {
+    logicalPath: '/models/kitlv40.glb',
+    repoPath: 'public/models/kitlv40.glb',
+    category: 'model',
+    label: 'กริชคู่ Lv.40 (kitlv40.glb)',
+    approxBytes: 2400000,
+  },
+  '/models/kitlv50.glb': {
+    logicalPath: '/models/kitlv50.glb',
+    repoPath: 'public/models/kitlv50.glb',
+    category: 'model',
+    label: 'กริชคู่ Lv.50 (kitlv50.glb)',
+    approxBytes: 2600000,
+  },
+  '/models/assaura-v1.glb': {
+    logicalPath: '/models/assaura-v1.glb',
+    repoPath: 'public/models/assaura-v1.glb',
+    category: 'model',
+    label: 'ออร่าและร่างแปลงเงาหมาป่า (assaura-v1.glb)',
+    approxBytes: 10000000,
+  },
   '/models/npc1-v1.glb': {
     logicalPath: '/models/npc1-v1.glb',
     repoPath: 'public/models/npc1-v1.glb',
@@ -559,6 +672,8 @@ export const MODEL_MANIFEST: Record<string, AssetManifestEntry> = {
 
 export const MODEL_PATH_ALIASES: Record<string, string> = {
   '/models/monlv37-v1.glb': 'public/models/mon37-v1.glb',
+  '/models/assaura-v1.gbl': 'public/models/assaura-v1.glb',
+  'assaura-v1.gbl': 'public/models/assaura-v1.glb',
 };
 
 const UI_IMAGE_LOGICAL_PATHS: readonly string[] = [
@@ -770,6 +885,11 @@ export const ALL_PRELOAD_IMAGE_PATHS: readonly string[] = [
   MAGE_CLASS_LOGO_URL,
   MAGE_CARD_URL,
   MAGE_SKILL_SHEET_URL,
+  ASSASSIN_CLASS_LOGO_URL,
+  ASSASSIN_CARD_URL,
+  ASSASSIN_SKILL_SHEET_URL,
+  ASSASSIN_WOLF_SKILL_SHEET_URL,
+  FRIENDS_MENU_ICON_URL,
 ];
 
 export const LEGACY_LOCAL_HEAVY_PATHS: readonly string[] = [

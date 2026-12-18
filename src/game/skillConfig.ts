@@ -1,10 +1,13 @@
 import type { SpriteIconSpec } from '../utils/iconProcessor';
 import {
+  getAssassinSkillIconSpec,
+  getAssassinWolfSkillIconSpec,
   getDualSwordSkillIconSpec,
   getElfBowSkillIconSpec,
   getMageOrbSkillIconSpec,
   getMageSeraphSkillIconSpec,
 } from '../utils/iconProcessor';
+import { ASSASSIN_HUMAN_SKILLS, ASSASSIN_WOLF_SKILLS } from './assassinSkillConfig.js';
 import type { CharacterClass } from './mapData';
 import type { SkillKitId, SkillSlot } from './skills';
 
@@ -43,6 +46,21 @@ export type MageOrbPosePreset =
   | 'mage_sovereign_aegis'
   | 'mage_astral_apocalypse';
 
+export type DaggerPosePreset =
+  | 'ass_shadow_jab'
+  | 'ass_crimson_step'
+  | 'ass_fang_cross'
+  | 'ass_phantom_feint'
+  | 'ass_blood_crescent'
+  | 'ass_wolf_blink'
+  | 'ass_umbral_flurry'
+  | 'ass_eclipse_exec'
+  | 'ass_sovereign_shadows'
+  | 'wolf_savage_rend'
+  | 'wolf_dire_pounce'
+  | 'wolf_claw_vortex'
+  | 'wolf_fenrir_roar';
+
 export interface SkillMetadata {
   id: string;
   slotIndex: number; // 0-based index for skill bar (0..8 for 9-skill normal, 0..3 for 4-slot seraph)
@@ -55,7 +73,7 @@ export interface SkillMetadata {
   cooldown: number; // Cooldown in seconds
   vfxPreset: string;
   vfxTheme: SkillVfxTheme;
-  posePreset: DualSwordPosePreset | BowPosePreset | MageOrbPosePreset | 'legacy';
+  posePreset: DualSwordPosePreset | BowPosePreset | MageOrbPosePreset | DaggerPosePreset | 'legacy';
   legacyKit?: SkillKitId;
   legacySlot?: SkillSlot;
   icon: SpriteIconSpec | string;
@@ -906,13 +924,61 @@ export const MAGE_SERAPH_SKILLS: readonly SkillMetadata[] = [
   },
 ];
 
+export const ASSASSIN_DAGGER_SKILLS: readonly SkillMetadata[] = ASSASSIN_HUMAN_SKILLS.map((sk) => ({
+  id: sk.id,
+  slotIndex: sk.slotIndex,
+  level: sk.level,
+  name: sk.name,
+  nameTh: sk.nameTh,
+  descTh: sk.descTh,
+  goldCost: sk.goldCost,
+  castTime: sk.castTime,
+  cooldown: sk.cooldown,
+  vfxPreset: sk.vfxPreset,
+  vfxTheme: 'crimson' as const,
+  posePreset: sk.vfxPreset as DaggerPosePreset,
+  legacyKit: 'normal_dagger' as SkillKitId,
+  legacySlot: ((sk.slotIndex % 4) + 1) as SkillSlot,
+  icon: getAssassinSkillIconSpec(sk.sheetIndex),
+  classId: 'assassin' as const,
+  form: 'normal' as const,
+  damageScale: sk.damageScale,
+  range: sk.range,
+  aoeRadius: sk.aoeRadius,
+}));
+
+export const ASSASSIN_WOLF_FORM_SKILLS: readonly SkillMetadata[] = ASSASSIN_WOLF_SKILLS.map((sk) => ({
+  id: sk.id,
+  slotIndex: sk.slotIndex,
+  level: sk.level,
+  name: sk.name,
+  nameTh: sk.nameTh,
+  descTh: sk.descTh,
+  goldCost: sk.goldCost,
+  castTime: sk.castTime,
+  cooldown: sk.cooldown,
+  vfxPreset: sk.vfxPreset,
+  vfxTheme: 'crimson' as const,
+  posePreset: sk.vfxPreset as DaggerPosePreset,
+  legacyKit: 'seraph_dagger' as SkillKitId,
+  legacySlot: (sk.slotIndex + 1) as SkillSlot,
+  icon: getAssassinWolfSkillIconSpec(sk.sheetIndex),
+  classId: 'assassin' as const,
+  form: 'seraph' as const,
+  damageScale: sk.damageScale,
+  range: sk.range,
+  aoeRadius: sk.aoeRadius,
+}));
+
 export const ALL_SKILLS: readonly SkillMetadata[] = [
   ...KNIGHT_DUAL_SWORDS_SKILLS,
   ...ELF_BOW_SKILLS,
   ...MAGE_ORB_SKILLS,
+  ...ASSASSIN_DAGGER_SKILLS,
   ...KNIGHT_SERAPH_SKILLS,
   ...ELF_SERAPH_SKILLS,
   ...MAGE_SERAPH_SKILLS,
+  ...ASSASSIN_WOLF_FORM_SKILLS,
 ];
 
 const SKILL_BY_ID = new Map<string, SkillMetadata>(ALL_SKILLS.map((s) => [s.id, s]));
@@ -925,12 +991,14 @@ export function getSkillById(id: string | null | undefined): SkillMetadata | nul
 export function getDefaultLearnedSkills(characterClass: CharacterClass): string[] {
   if (characterClass === 'elf') return ['elf_bow_1'];
   if (characterClass === 'mage') return ['mage_orb_1'];
+  if (characterClass === 'assassin') return ['assassin_dagger_1'];
   return ['knight_ds_1'];
 }
 
 export function getLearnableSkillsForClass(characterClass: CharacterClass): readonly SkillMetadata[] {
   if (characterClass === 'elf') return ELF_BOW_SKILLS;
   if (characterClass === 'mage') return MAGE_ORB_SKILLS;
+  if (characterClass === 'assassin') return ASSASSIN_DAGGER_SKILLS;
   return KNIGHT_DUAL_SWORDS_SKILLS;
 }
 
@@ -941,16 +1009,18 @@ export function getSkillsForClassAndForm(
   if (form === 'seraph') {
     if (characterClass === 'elf') return ELF_SERAPH_SKILLS;
     if (characterClass === 'mage') return MAGE_SERAPH_SKILLS;
+    if (characterClass === 'assassin') return ASSASSIN_WOLF_FORM_SKILLS;
     return KNIGHT_SERAPH_SKILLS;
   }
   if (characterClass === 'elf') return ELF_BOW_SKILLS;
   if (characterClass === 'mage') return MAGE_ORB_SKILLS;
+  if (characterClass === 'assassin') return ASSASSIN_DAGGER_SKILLS;
   return KNIGHT_DUAL_SWORDS_SKILLS;
 }
 
 export function getActiveBarSkillsForState(
   characterClass: CharacterClass,
-  weaponMode: 'sword' | 'bow' | 'orb',
+  weaponMode: 'sword' | 'bow' | 'orb' | 'dagger',
   transformed: boolean,
 ): readonly SkillMetadata[] {
   if (transformed) {
@@ -960,6 +1030,9 @@ export function getActiveBarSkillsForState(
     if (characterClass === 'mage' || weaponMode === 'orb') {
       return MAGE_SERAPH_SKILLS;
     }
+    if (characterClass === 'assassin' || weaponMode === 'dagger') {
+      return ASSASSIN_WOLF_FORM_SKILLS;
+    }
     return KNIGHT_SERAPH_SKILLS;
   }
   if (characterClass === 'elf' || weaponMode === 'bow') {
@@ -967,6 +1040,9 @@ export function getActiveBarSkillsForState(
   }
   if (characterClass === 'mage' || weaponMode === 'orb') {
     return MAGE_ORB_SKILLS;
+  }
+  if (characterClass === 'assassin' || weaponMode === 'dagger') {
+    return ASSASSIN_DAGGER_SKILLS;
   }
   return KNIGHT_DUAL_SWORDS_SKILLS;
 }

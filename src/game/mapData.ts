@@ -72,7 +72,7 @@ export const MAP_LIMITS = {
   maxPlayableRadius: 500,
   minTerrainSize: 60,
   maxTerrainSize: 2000,
-  maxMonsterSpawns: 64,
+  maxMonsterSpawns: 96,
   maxCrystals: 24,
   maxTrees: 200,
   maxRocks: 80,
@@ -177,7 +177,7 @@ export interface WorldMapData {
   rockCoords: RockCoord[];
 }
 
-export type CharacterClass = 'knight' | 'elf' | 'mage';
+export type CharacterClass = 'knight' | 'elf' | 'mage' | 'assassin';
 export type TransformQuestStatus = 'not_started' | 'active' | 'completed';
 export type CharacterSlotId = 'slot_1' | 'slot_2' | 'slot_3' | 'slot_4';
 export const CHARACTER_SLOT_IDS: ReadonlyArray<CharacterSlotId> = [
@@ -228,13 +228,16 @@ export interface PlayerSaveData {
   equippedSet: ArmorSetTier;
   equippedGear?: EquippedGearMap;
   armorEquipped: boolean;
-  weaponMode: 'sword' | 'bow' | 'orb';
+  weaponMode: 'sword' | 'bow' | 'orb' | 'dagger';
   isTransformed?: boolean;
   transformRemainingSec?: number;
   transformUnlocked?: boolean;
   transformQuestStatus?: TransformQuestStatus;
   transformQuestKills?: number;
   characterNameLocked?: boolean;
+  guildId?: string;
+  guildName?: string;
+  guildRole?: 'none' | 'leader' | 'vice_leader' | 'member';
   claimedLevelRewards?: number[];
   learnedSkills: string[];
   preferences?: PlayerPreferences;
@@ -244,6 +247,8 @@ export interface PlayerSaveData {
   lastPosZ: number;
   lastYaw: number;
   playerHp: number;
+  saveRevision?: number;
+  lastTradeId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -488,7 +493,7 @@ export function buildHeavenForestMapData(): WorldMapData {
     mapId: HEAVEN_FOREST_MAP_ID,
     name: 'ป่าใต้ภูเขาสวรรค์',
     biome: 'heaven_forest',
-    version: 7,
+    version: 8,
     playableRadius: PLAYABLE_RADIUS,
     terrainSize: TERRAIN_SIZE,
     playerSpawn: { x: 0, z: 32, yaw: round2(Math.PI) },
@@ -540,22 +545,32 @@ export function buildHeavenForestMapData(): WorldMapData {
     ],
     // Evenly distributed level-grouped zones across the entire forest (clear of portals & boss arena)
     monsterSpawns: [
-      { x: -24, z: 24, kind: 'lv3_deer', count: 3 },
-      { x: 24, z: 24, kind: 'lv3_deer', count: 3 },
-      { x: -46, z: 20, kind: 'lv3_deer', count: 3 },
-      { x: 46, z: 20, kind: 'lv3_deer', count: 3 },
-      { x: -16, z: 42, kind: 'lv3_deer', count: 2 },
-      { x: 18, z: 42, kind: 'lv3_deer', count: 2 },
-      { x: -42, z: -2, kind: 'lv6_wolf', count: 3 },
-      { x: -16, z: -2, kind: 'lv6_wolf', count: 3 },
-      { x: 16, z: -2, kind: 'lv6_wolf', count: 3 },
-      { x: 44, z: -2, kind: 'lv6_wolf', count: 3 },
-      { x: -58, z: 4, kind: 'lv6_wolf', count: 2 },
-      { x: 58, z: 4, kind: 'lv6_wolf', count: 2 },
-      { x: -34, z: -28, kind: 'lv11_bear', count: 3 },
-      { x: 34, z: -28, kind: 'lv11_bear', count: 3 },
-      { x: -18, z: -54, kind: 'lv11_bear', count: 3 },
-      { x: 18, z: -54, kind: 'lv11_bear', count: 3 },
+      { x: -20, z: 22, kind: 'lv3_deer', count: 3 },
+      { x: 20, z: 22, kind: 'lv3_deer', count: 3 },
+      { x: -42, z: 24, kind: 'lv3_deer', count: 3 },
+      { x: 42, z: 24, kind: 'lv3_deer', count: 3 },
+      { x: -62, z: 22, kind: 'lv3_deer', count: 3 },
+      { x: 62, z: 22, kind: 'lv3_deer', count: 3 },
+      { x: -24, z: 48, kind: 'lv3_deer', count: 3 },
+      { x: 24, z: 48, kind: 'lv3_deer', count: 3 },
+      { x: -46, z: 46, kind: 'lv3_deer', count: 3 },
+      { x: 46, z: 46, kind: 'lv3_deer', count: 3 },
+      { x: -16, z: 0, kind: 'lv6_wolf', count: 3 },
+      { x: 16, z: 0, kind: 'lv6_wolf', count: 3 },
+      { x: -38, z: -2, kind: 'lv6_wolf', count: 3 },
+      { x: 38, z: -2, kind: 'lv6_wolf', count: 3 },
+      { x: -64, z: -2, kind: 'lv6_wolf', count: 3 },
+      { x: 64, z: -2, kind: 'lv6_wolf', count: 3 },
+      { x: -54, z: -24, kind: 'lv6_wolf', count: 3 },
+      { x: 54, z: -24, kind: 'lv6_wolf', count: 3 },
+      { x: -32, z: -26, kind: 'lv11_bear', count: 3 },
+      { x: 32, z: -26, kind: 'lv11_bear', count: 3 },
+      { x: -66, z: -28, kind: 'lv11_bear', count: 3 },
+      { x: 66, z: -28, kind: 'lv11_bear', count: 3 },
+      { x: -22, z: -50, kind: 'lv11_bear', count: 3 },
+      { x: 22, z: -50, kind: 'lv11_bear', count: 3 },
+      { x: -34, z: -64, kind: 'lv11_bear', count: 3 },
+      { x: 34, z: -64, kind: 'lv11_bear', count: 3 },
       { x: 0, z: -64, kind: 'lv11_bear', count: 3 },
     ],
     crystalCoords: [],
@@ -595,7 +610,7 @@ export function buildDemonCaveMapData(): WorldMapData {
     mapId: DEMON_CAVE_MAP_ID,
     name: 'ถ้ำปีศาจ',
     biome: 'demon_cave',
-    version: 7,
+    version: 8,
     playableRadius: 68,
     terrainSize: TERRAIN_SIZE,
     playerSpawn: { x: 0, z: 30, yaw: round2(Math.PI) },
@@ -627,21 +642,31 @@ export function buildDemonCaveMapData(): WorldMapData {
     ],
     // Evenly distributed cavern zones across the entire map (clear of south portal & boss pit)
     monsterSpawns: [
-      { x: -24, z: 24, kind: 'lv20_bat', count: 3 },
-      { x: 24, z: 24, kind: 'lv20_bat', count: 3 },
-      { x: -40, z: 16, kind: 'lv20_bat', count: 3 },
-      { x: 40, z: 16, kind: 'lv20_bat', count: 3 },
-      { x: -34, z: -2, kind: 'lv23_spider', count: 3 },
-      { x: -10, z: 2, kind: 'lv23_spider', count: 3 },
-      { x: 10, z: 2, kind: 'lv23_spider', count: 3 },
-      { x: 34, z: -2, kind: 'lv23_spider', count: 3 },
-      { x: -46, z: -12, kind: 'lv23_spider', count: 2 },
-      { x: 46, z: -12, kind: 'lv23_spider', count: 2 },
-      { x: -32, z: -28, kind: 'lv26_serpent', count: 3 },
-      { x: 32, z: -28, kind: 'lv26_serpent', count: 3 },
-      { x: -18, z: -46, kind: 'lv26_serpent', count: 3 },
-      { x: 18, z: -46, kind: 'lv26_serpent', count: 3 },
-      { x: 0, z: -52, kind: 'lv26_serpent', count: 3 },
+      { x: -20, z: 22, kind: 'lv20_bat', count: 3 },
+      { x: 20, z: 22, kind: 'lv20_bat', count: 3 },
+      { x: -38, z: 22, kind: 'lv20_bat', count: 3 },
+      { x: 38, z: 22, kind: 'lv20_bat', count: 3 },
+      { x: -28, z: 42, kind: 'lv20_bat', count: 3 },
+      { x: 28, z: 42, kind: 'lv20_bat', count: 3 },
+      { x: -50, z: 8, kind: 'lv20_bat', count: 3 },
+      { x: 50, z: 8, kind: 'lv20_bat', count: 3 },
+      { x: -12, z: 2, kind: 'lv23_spider', count: 3 },
+      { x: 12, z: 2, kind: 'lv23_spider', count: 3 },
+      { x: -32, z: 0, kind: 'lv23_spider', count: 3 },
+      { x: 32, z: 0, kind: 'lv23_spider', count: 3 },
+      { x: -52, z: -12, kind: 'lv23_spider', count: 3 },
+      { x: 52, z: -12, kind: 'lv23_spider', count: 3 },
+      { x: -26, z: -16, kind: 'lv23_spider', count: 3 },
+      { x: 26, z: -16, kind: 'lv23_spider', count: 3 },
+      { x: -32, z: -30, kind: 'lv26_serpent', count: 3 },
+      { x: 32, z: -30, kind: 'lv26_serpent', count: 3 },
+      { x: -50, z: -30, kind: 'lv26_serpent', count: 3 },
+      { x: 50, z: -30, kind: 'lv26_serpent', count: 3 },
+      { x: -20, z: -48, kind: 'lv26_serpent', count: 3 },
+      { x: 20, z: -48, kind: 'lv26_serpent', count: 3 },
+      { x: -38, z: -44, kind: 'lv26_serpent', count: 3 },
+      { x: 38, z: -44, kind: 'lv26_serpent', count: 3 },
+      { x: 0, z: -54, kind: 'lv26_serpent', count: 3 },
     ],
     crystalCoords: [],
     treeCoords: [],
@@ -703,7 +728,7 @@ export function buildGhostWastelandMapData(): WorldMapData {
     mapId: GHOST_WASTELAND_MAP_ID,
     name: 'ป่าร้างวิญญาณ',
     biome: 'ghost_wasteland',
-    version: 9,
+    version: 10,
     playableRadius: PLAYABLE_RADIUS,
     terrainSize: TERRAIN_SIZE,
     playerSpawn: { x: 0, z: 30, yaw: round2(Math.PI) },
@@ -754,20 +779,32 @@ export function buildGhostWastelandMapData(): WorldMapData {
     ],
     // Evenly distributed haunted forest zones across all quadrants (clear of portals & boss arena)
     monsterSpawns: [
-      { x: -24, z: 24, kind: 'lv33_skeleton', count: 3 },
-      { x: 24, z: 24, kind: 'lv33_skeleton', count: 3 },
-      { x: -46, z: 18, kind: 'lv33_skeleton', count: 3 },
-      { x: 46, z: 18, kind: 'lv33_skeleton', count: 3 },
-      { x: -42, z: -4, kind: 'lv37_shaman', count: 3 },
+      { x: -22, z: 22, kind: 'lv33_skeleton', count: 3 },
+      { x: 22, z: 22, kind: 'lv33_skeleton', count: 3 },
+      { x: -44, z: 22, kind: 'lv33_skeleton', count: 3 },
+      { x: 44, z: 22, kind: 'lv33_skeleton', count: 3 },
+      { x: -62, z: 18, kind: 'lv33_skeleton', count: 3 },
+      { x: 62, z: 18, kind: 'lv33_skeleton', count: 3 },
+      { x: -26, z: 48, kind: 'lv33_skeleton', count: 3 },
+      { x: 26, z: 48, kind: 'lv33_skeleton', count: 3 },
+      { x: -46, z: 46, kind: 'lv33_skeleton', count: 3 },
+      { x: 46, z: 46, kind: 'lv33_skeleton', count: 3 },
       { x: -14, z: -2, kind: 'lv37_shaman', count: 3 },
       { x: 14, z: -2, kind: 'lv37_shaman', count: 3 },
-      { x: 42, z: -4, kind: 'lv37_shaman', count: 3 },
-      { x: -56, z: -16, kind: 'lv37_shaman', count: 2 },
-      { x: 56, z: 4, kind: 'lv37_shaman', count: 2 },
-      { x: -34, z: -30, kind: 'lv44_spirit', count: 3 },
-      { x: 34, z: -26, kind: 'lv44_spirit', count: 3 },
+      { x: -40, z: -2, kind: 'lv37_shaman', count: 3 },
+      { x: 40, z: -2, kind: 'lv37_shaman', count: 3 },
+      { x: -64, z: -4, kind: 'lv37_shaman', count: 3 },
+      { x: 64, z: -4, kind: 'lv37_shaman', count: 3 },
+      { x: -56, z: -22, kind: 'lv37_shaman', count: 3 },
+      { x: 56, z: -22, kind: 'lv37_shaman', count: 3 },
+      { x: -34, z: -28, kind: 'lv44_spirit', count: 3 },
+      { x: 34, z: -28, kind: 'lv44_spirit', count: 3 },
+      { x: -64, z: -32, kind: 'lv44_spirit', count: 3 },
+      { x: 66, z: -32, kind: 'lv44_spirit', count: 3 },
       { x: -22, z: -52, kind: 'lv44_spirit', count: 3 },
-      { x: 18, z: -54, kind: 'lv44_spirit', count: 3 },
+      { x: 22, z: -52, kind: 'lv44_spirit', count: 3 },
+      { x: -44, z: -52, kind: 'lv44_spirit', count: 3 },
+      { x: 32, z: -64, kind: 'lv44_spirit', count: 3 },
       { x: 0, z: -62, kind: 'lv44_spirit', count: 3 },
     ],
     crystalCoords: [],
@@ -783,7 +820,7 @@ export function buildPharaohTempleMapData(): WorldMapData {
     mapId: PHARAOH_TEMPLE_MAP_ID,
     name: 'วิหารแห่งฟาโร',
     biome: 'pharaoh_temple',
-    version: 4,
+    version: 5,
     playableRadius: 56,
     terrainSize: TERRAIN_SIZE,
     playerSpawn: { x: 0, z: 33, yaw: round2(Math.PI) },

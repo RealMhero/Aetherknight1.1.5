@@ -6,10 +6,18 @@ import {
   type PhaseSfxStep,
   type PlaySfxOptions,
   playPhaseSfx,
+  playQuestCompleteSfx,
+  playQuestMilestoneSfx,
   playSfx,
   type SfxKey,
   soundManager,
 } from './soundManager';
+import {
+  playAssassinDaggerAttack,
+  playAssassinSkillSoundById,
+  playWolfClawSound,
+  playWolfTransformSound,
+} from './assassinSound';
 
 export {
   AUDIO_BASE_URL,
@@ -17,6 +25,8 @@ export {
   getMonsterDeathSfxKey,
   playBgm,
   playPhaseSfx,
+  playQuestCompleteSfx,
+  playQuestMilestoneSfx,
   playSfx,
   soundManager,
   stopBgm,
@@ -60,6 +70,7 @@ export type SoundEffectKind =
   | 'divine_impact'
   | 'cage_compress'
   | 'level_up'
+  | 'quest_complete'
   | 'boss_spawn';
 
 export function biomeToSndEnvFx(biome: MapBiome): LastChaosEnvType {
@@ -300,6 +311,9 @@ export class SoundFX {
         break;
       case 'level_up':
         this.playLevelUp();
+        break;
+      case 'quest_complete':
+        this.playQuestComplete();
         break;
       case 'boss_spawn':
         this.playBossSpawn();
@@ -556,6 +570,10 @@ export class SoundFX {
     atten = 1,
     characterClass: CharacterClass = 'knight',
   ): void {
+    if (characterClass === 'assassin') {
+      playWolfTransformSound(toSeraphic, pan, atten);
+      return;
+    }
     if (characterClass === 'mage') {
       if (!toSeraphic) {
         this.playSfx('mage_purple_aura', {
@@ -598,6 +616,21 @@ export class SoundFX {
         playbackRate: 0.92,
       });
     }
+  }
+
+  public playAssassinDagger(comboStep: number, isCrit = false, pan = 0, atten = 1): void {
+    if (this._muted || this._sfxMuted) return;
+    playAssassinDaggerAttack(comboStep, isCrit, pan, atten);
+  }
+
+  public playWolfClaw(comboStep: number, pan = 0, atten = 1): void {
+    if (this._muted || this._sfxMuted) return;
+    playWolfClawSound(comboStep, pan, atten);
+  }
+
+  public playAssassinSkill(skillId: string, beat = 'ass_hit', pan = 0, atten = 1): void {
+    if (this._muted || this._sfxMuted) return;
+    playAssassinSkillSoundById(skillId, beat, pan, atten);
   }
 
   public playPlayerDeath(): void {
@@ -674,6 +707,16 @@ export class SoundFX {
 
   public playLevelUp(): void {
     this.playSfx('level_up_fanfare', { volume: 0.92 });
+  }
+
+  public playQuestMilestone(): boolean {
+    if (this._muted || this._sfxMuted) return false;
+    return playQuestMilestoneSfx();
+  }
+
+  public playQuestComplete(): boolean {
+    if (this._muted || this._sfxMuted) return false;
+    return playQuestCompleteSfx();
   }
 
   public playBossSpawn(): void {

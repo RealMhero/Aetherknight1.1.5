@@ -59,7 +59,9 @@ function getEquipSlotsForClass(characterClass: CharacterClass): readonly EquipSl
       ? { slotId: 'orb', leftPct: '14.55%', topPct: '47.69%', widthPct: '5.35%', heightPct: '9.35%', shortTag: 'คฑา' }
       : characterClass === 'elf'
         ? { slotId: 'bow', leftPct: '14.55%', topPct: '47.69%', widthPct: '5.35%', heightPct: '9.35%', shortTag: 'ธนู' }
-        : { slotId: 'sword', leftPct: '14.55%', topPct: '47.69%', widthPct: '5.35%', heightPct: '9.35%', shortTag: 'ดาบคู่' };
+        : characterClass === 'assassin'
+          ? { slotId: 'dagger', leftPct: '14.55%', topPct: '47.69%', widthPct: '5.35%', heightPct: '9.35%', shortTag: 'กริชคู่' }
+          : { slotId: 'sword', leftPct: '14.55%', topPct: '47.69%', widthPct: '5.35%', heightPct: '9.35%', shortTag: 'ดาบคู่' };
   return [...BASE_EQUIP_SLOTS, weaponSlot];
 }
 
@@ -93,6 +95,7 @@ export interface InventoryModalProps {
   playerMaxHp: number;
   playerAtk: number;
   playerDef: number;
+  pvpActive?: boolean;
   onClose: () => void;
   onUseItem: (itemId: BagItemId) => boolean;
   onEquipArmorSet: (tier: ArmorSetTier) => { ok: boolean; message: string };
@@ -124,6 +127,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = React.memo(
     playerMaxHp,
     playerAtk,
     playerDef,
+    pvpActive = false,
     onClose,
     onUseItem,
     onEquipArmorSet,
@@ -260,6 +264,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = React.memo(
           triggerActionFeedback('คฑาเวทสำหรับอาชีพ Arcane Mage เท่านั้น');
           return;
         }
+        if (parsedPiece.piece === 'dagger' && characterClass !== 'assassin') {
+          triggerActionFeedback('กริชคู่สำหรับอาชีพ Shadow Assassin เท่านั้น');
+          return;
+        }
         const isCurrentlyEquipped =
           typeof isPieceEquippedOverride === 'boolean'
             ? isPieceEquippedOverride
@@ -318,6 +326,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = React.memo(
         return;
       }
       if (itemId === 'hp_potion' || itemId === 'divine_elixir') {
+        if (pvpActive) {
+          triggerActionFeedback('สถานะ PVP: ห้ามใช้ยาฟื้นฟูพลังชีวิตทุกชนิด!');
+          return;
+        }
         if (playerHp >= playerMaxHp) {
           triggerActionFeedback('พลังชีวิตเต็ม 100% อยู่แล้ว');
           return;
@@ -349,7 +361,11 @@ export const InventoryModal: React.FC<InventoryModalProps> = React.memo(
       if (itemId === 'transform_scroll') {
         const ok = onUseItem('transform_scroll');
         triggerActionFeedback(
-          ok ? 'ใช้ใบคัมภีร์แปลงร่างเทพเซราฟิม (10 นาที)!' : 'ไม่สามารถแปลงร่างได้ (ใบคัมภีร์หมดหรือกำลังแปลงร่าง)',
+          ok
+            ? characterClass === 'assassin'
+              ? 'ใช้ใบคัมภีร์แปลงร่างเงาหมาป่าทมิฬ (10 นาที)!'
+              : 'ใช้ใบคัมภีร์แปลงร่างเทพเซราฟิม (10 นาที)!'
+            : 'ไม่สามารถแปลงร่างได้ (ใบคัมภีร์หมดหรือกำลังแปลงร่าง)',
         );
         if (ok) onClose();
         return;
@@ -440,7 +456,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = React.memo(
           >
             <div className="mb-[5%] h-[63%] w-[41%] rounded-[3px] border border-amber-500/45 bg-stone-950/75 shadow-[inset_0_1px_5px_rgba(0,0,0,0.9),0_2px_6px_rgba(0,0,0,0.75)]" />
             <span className="rounded bg-stone-950/85 px-1.5 py-[1px] text-[clamp(6px,0.76vw,9px)] font-extrabold tracking-wide text-amber-200/95">
-              {characterClass === 'mage' ? 'คฑาเวท' : characterClass === 'elf' ? 'อาวุธธนู' : 'ดาบคู่'}
+              {characterClass === 'assassin' ? 'กริชคู่' : characterClass === 'mage' ? 'คฑาเวท' : characterClass === 'elf' ? 'อาวุธธนู' : 'ดาบคู่'}
             </span>
           </div>
 
@@ -450,15 +466,21 @@ export const InventoryModal: React.FC<InventoryModalProps> = React.memo(
             const isNone = slotTier === 'none';
             const displayTier: ArmorSetTier = isNone ? 'lv1' : slotTier;
             const pieceItemId = makeGearPieceItemId(displayTier, slot.slotId);
-            const isWeaponSlot = slot.slotId === 'sword' || slot.slotId === 'bow' || slot.slotId === 'orb';
+            const isWeaponSlot =
+              slot.slotId === 'sword' ||
+              slot.slotId === 'bow' ||
+              slot.slotId === 'orb' ||
+              slot.slotId === 'dagger';
             const lockedByOtherClass =
               (slot.slotId === 'sword' && characterClass !== 'knight') ||
               (slot.slotId === 'bow' && characterClass !== 'elf') ||
-              (slot.slotId === 'orb' && characterClass !== 'mage');
+              (slot.slotId === 'orb' && characterClass !== 'mage') ||
+              (slot.slotId === 'dagger' && characterClass !== 'assassin');
             const isActiveWeapon =
               (slot.slotId === 'sword' && characterClass === 'knight') ||
               (slot.slotId === 'bow' && characterClass === 'elf') ||
-              (slot.slotId === 'orb' && characterClass === 'mage');
+              (slot.slotId === 'orb' && characterClass === 'mage') ||
+              (slot.slotId === 'dagger' && characterClass === 'assassin');
             const eqInst = !isNone
               ? getEquippedGearInstance(
                   slot.slotId,
@@ -526,7 +548,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = React.memo(
                         ? 'ช่องดาบคู่สำหรับอาชีพ Royal Knight เท่านั้น'
                         : slot.slotId === 'orb'
                           ? 'ช่องคฑาเวทสำหรับอาชีพ Arcane Mage เท่านั้น'
-                          : 'ช่องธนูสำหรับอาชีพ Elf Archer เท่านั้น',
+                          : slot.slotId === 'dagger'
+                            ? 'ช่องกริชคู่สำหรับอาชีพ Shadow Assassin เท่านั้น'
+                            : 'ช่องธนูสำหรับอาชีพ Elf Archer เท่านั้น',
                     );
                     return;
                   }
@@ -865,20 +889,22 @@ export const InventoryModal: React.FC<InventoryModalProps> = React.memo(
                 : modalLocked
                   ? `ต้องการ Lv.${modalReqLv}`
                   : 'สวมใส่ทั้งชุด'
-              : detailModalItemId === 'transform_scroll'
-                ? 'ใช้แปลงร่าง (10 นาที)'
-                : detailModalItemId === 'warp_scroll'
-                  ? 'วาร์ปกลับหมู่บ้าน'
-                  : detailModalItemId === 'beast_trophy'
-                    ? 'ไปร้านค้าเพื่อขาย'
-                    : detailModalItemId === 'ancient_key'
-                      ? 'ใช้เปิดขุมทรัพย์'
-                      : detailModalItemId === 'exp_potion' ||
-                          detailModalItemId === 'mana_shard' ||
-                          detailModalItemId === 'magic_scroll' ||
-                          detailModalItemId === 'boss_core'
-                        ? 'กดใช้รับ EXP'
-                        : 'ใช้งานไอเทม';
+              : pvpActive && (detailModalItemId === 'hp_potion' || detailModalItemId === 'divine_elixir')
+                ? 'ห้ามใช้ระหว่าง PVP'
+                : detailModalItemId === 'transform_scroll'
+                  ? 'ใช้แปลงร่าง (10 นาที)'
+                  : detailModalItemId === 'warp_scroll'
+                    ? 'วาร์ปกลับหมู่บ้าน'
+                    : detailModalItemId === 'beast_trophy'
+                      ? 'ไปร้านค้าเพื่อขาย'
+                      : detailModalItemId === 'ancient_key'
+                        ? 'ใช้เปิดขุมทรัพย์'
+                        : detailModalItemId === 'exp_potion' ||
+                            detailModalItemId === 'mana_shard' ||
+                            detailModalItemId === 'magic_scroll' ||
+                            detailModalItemId === 'boss_core'
+                          ? 'กดใช้รับ EXP'
+                          : 'ใช้งานไอเทม';
           const modalRarityText =
             modalDef.rarity === 'legendary'
               ? 'ตำนาน (Legendary)'
@@ -1031,7 +1057,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = React.memo(
                                         ? 'ดาบคู่'
                                         : pieceBreakdown.piece === 'orb'
                                           ? 'คฑาเวท'
-                                          : 'ธนู'}
+                                          : pieceBreakdown.piece === 'dagger'
+                                            ? 'กริชคู่'
+                                            : 'ธนู'}
                                     </div>
                                     <div className="font-extrabold text-sky-300">
                                       +{pieceBreakdown.stanceAtkPct}% ATK

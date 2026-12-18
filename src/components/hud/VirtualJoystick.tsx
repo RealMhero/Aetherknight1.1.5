@@ -79,7 +79,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = React.memo(({ isD
   );
 
   return (
-    <div className="pointer-events-auto flex shrink-0 items-end pb-0.5">
+    <div className="pointer-events-auto flex shrink-0 items-end pb-2.5 pl-2.5 sm:pb-4 sm:pl-4 landscape:pb-[clamp(8px,2.4dvh,20px)] landscape:pl-[clamp(8px,1.6vw,22px)]">
       <div
         ref={joystickRef}
         onPointerDown={handleJoystickDown}
@@ -89,7 +89,9 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = React.memo(({ isD
         role="slider"
         aria-label="จอยสติ๊ก"
         aria-valuenow={joystickActive ? 1 : 0}
-        className={`relative aspect-[380/375] touch-none select-none drop-shadow-[0_8px_18px_rgba(0,0,0,0.85)] portrait:w-[clamp(74px,21.5vw,112px)] landscape:w-[clamp(64px,min(10.5vw,21dvh),140px)] ${
+        className={`relative aspect-[380/375] touch-none select-none transition-[opacity,transform] duration-150 drop-shadow-[0_8px_18px_rgba(0,0,0,0.85)] portrait:w-[clamp(86px,24.5vw,128px)] landscape:w-[clamp(76px,min(12.2vw,24.5dvh),160px)] ${
+          joystickActive ? 'opacity-100 scale-[1.03]' : 'opacity-45 hover:opacity-65'
+        } ${
           isDivine ? 'drop-shadow-[0_0_16px_rgba(56,189,248,0.45)]' : ''
         }`}
       >

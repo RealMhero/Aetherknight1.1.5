@@ -2054,6 +2054,143 @@ export class SoundManager {
     // Pure GitHub MP3 audio only — no synthesized audio layers.
   }
 
+  public playQuestMilestoneSfx(): boolean {
+    const bus = this.getSynthBus();
+    if (!bus) return false;
+    const { ctx, out } = bus;
+    const now = ctx.currentTime + 0.01;
+    try {
+      const notes = [1046.5, 1567.98]; // C6 -> G6 crisp milestone chime
+      notes.forEach((freq, idx) => {
+        const start = now + idx * 0.085;
+        const dur = 0.42;
+        const osc = ctx.createOscillator();
+        const overtone = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        overtone.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        overtone.frequency.setValueAtTime(freq * 2, start);
+
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(0.16, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+        const overGain = ctx.createGain();
+        overGain.gain.setValueAtTime(0.28, start);
+
+        osc.connect(gain);
+        overtone.connect(overGain);
+        overGain.connect(gain);
+        gain.connect(out);
+
+        osc.start(start);
+        overtone.start(start);
+        osc.stop(start + dur + 0.02);
+        overtone.stop(start + dur + 0.02);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            overtone.disconnect();
+            overGain.disconnect();
+            gain.disconnect();
+          } catch {
+            // Ignore cleanup errors
+          }
+        };
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public playQuestCompleteSfx(): boolean {
+    const bus = this.getSynthBus();
+    if (!bus) return false;
+    const { ctx, out } = bus;
+    const now = ctx.currentTime + 0.01;
+    try {
+      // Celebratory ascending RPG quest-complete bell arpeggio + warm fifth shimmer
+      const arpeggio: ReadonlyArray<{ freq: number; delay: number; dur: number; peak: number }> = [
+        { freq: 523.25, delay: 0.0, dur: 0.34, peak: 0.16 }, // C5
+        { freq: 659.25, delay: 0.075, dur: 0.36, peak: 0.17 }, // E5
+        { freq: 783.99, delay: 0.15, dur: 0.4, peak: 0.18 }, // G5
+        { freq: 987.77, delay: 0.225, dur: 0.48, peak: 0.19 }, // B5
+        { freq: 1046.5, delay: 0.31, dur: 0.95, peak: 0.24 }, // C6 final ring
+        { freq: 1567.98, delay: 0.36, dur: 0.85, peak: 0.12 }, // G6 sparkle shimmer
+      ];
+
+      for (const note of arpeggio) {
+        const start = now + note.delay;
+        const primary = ctx.createOscillator();
+        const harmonic = ctx.createOscillator();
+        const harmonicGain = ctx.createGain();
+        const env = ctx.createGain();
+
+        primary.type = 'triangle';
+        harmonic.type = 'sine';
+        primary.frequency.setValueAtTime(note.freq, start);
+        harmonic.frequency.setValueAtTime(note.freq * 2, start);
+
+        harmonicGain.gain.setValueAtTime(0.32, start);
+        env.gain.setValueAtTime(0.0001, start);
+        env.gain.linearRampToValueAtTime(note.peak, start + 0.014);
+        env.gain.exponentialRampToValueAtTime(note.peak * 0.42, start + note.dur * 0.32);
+        env.gain.exponentialRampToValueAtTime(0.0001, start + note.dur);
+
+        primary.connect(env);
+        harmonic.connect(harmonicGain);
+        harmonicGain.connect(env);
+        env.connect(out);
+
+        primary.start(start);
+        harmonic.start(start);
+        primary.stop(start + note.dur + 0.03);
+        harmonic.stop(start + note.dur + 0.03);
+        primary.onended = () => {
+          try {
+            primary.disconnect();
+            harmonic.disconnect();
+            harmonicGain.disconnect();
+            env.disconnect();
+          } catch {
+            // Ignore cleanup errors
+          }
+        };
+      }
+
+      // Warm sustaining chord pad underneath finale (C5 + G5)
+      [523.25, 783.99].forEach((freq) => {
+        const padStart = now + 0.31;
+        const padDur = 1.05;
+        const padOsc = ctx.createOscillator();
+        const padGain = ctx.createGain();
+        padOsc.type = 'sine';
+        padOsc.frequency.setValueAtTime(freq, padStart);
+        padGain.gain.setValueAtTime(0.0001, padStart);
+        padGain.gain.linearRampToValueAtTime(0.085, padStart + 0.06);
+        padGain.gain.exponentialRampToValueAtTime(0.0001, padStart + padDur);
+        padOsc.connect(padGain);
+        padGain.connect(out);
+        padOsc.start(padStart);
+        padOsc.stop(padStart + padDur + 0.03);
+        padOsc.onended = () => {
+          try {
+            padOsc.disconnect();
+            padGain.disconnect();
+          } catch {
+            // Ignore cleanup errors
+          }
+        };
+      });
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   public stopBgm(fadeOutSec = 0.6): void {
     this.pendingBgm = null;
     if (!this.activeBgm) return;
@@ -2081,6 +2218,14 @@ export function playPhaseSfx(phases: {
   impact?: PhaseSfxStep;
 }): () => void {
   return soundManager.playPhaseSfx(phases);
+}
+
+export function playQuestMilestoneSfx(): boolean {
+  return soundManager.playQuestMilestoneSfx();
+}
+
+export function playQuestCompleteSfx(): boolean {
+  return soundManager.playQuestCompleteSfx();
 }
 
 export function playBgm(key: BgmKey, volume = 0.4): void {

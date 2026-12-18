@@ -55,6 +55,11 @@ export function buildCharacterRig(
   const leftBaseOrbLightningSlots: CircleLightningSlot[] = [];
   const seraphOrbLightningSlots: CircleLightningSlot[] = [];
   const leftSeraphOrbLightningSlots: CircleLightningSlot[] = [];
+  const baseDaggerMeshes: THREE.Object3D[] = [];
+  const leftBaseDaggerMeshes: THREE.Object3D[] = [];
+  const baseDaggerLightningSlots: LightningRibbonSlot[] = [];
+  const leftBaseDaggerLightningSlots: LightningRibbonSlot[] = [];
+  const wolfShadowElectricSlots: BodyElectricSlot[] = [];
 
   const featherWindUniforms = {
     uTime: { value: 0 },
@@ -993,6 +998,229 @@ export function buildCharacterRig(
   }
 
   // =========================================================================
+  // ASSASSIN DUAL DAGGERS (FORWARD RIGHT + REVERSE GRIP LEFT) & WOLF CLAWS
+  // =========================================================================
+  const daggerGroup = new THREE.Group();
+  daggerGroup.position.set(-0.022, -0.044, 0.006);
+  daggerGroup.rotation.set(Math.PI * 0.695, 0, -0.05);
+  daggerGroup.visible = false;
+  rightArm.wrist.add(daggerGroup);
+
+  const leftDaggerGroup = new THREE.Group();
+  leftDaggerGroup.position.set(0.024, -0.042, 0.01);
+  // Reverse grip angled outward/back so blade clears forearm cleanly without clipping
+  leftDaggerGroup.rotation.set(-Math.PI * 0.34, 0.28, 0.16);
+  leftDaggerGroup.visible = false;
+  leftArm.wrist.add(leftDaggerGroup);
+
+  const daggerDarkBladeMat = new THREE.MeshStandardMaterial({
+    color: 0x262932,
+    emissive: 0x7f1d1d,
+    emissiveIntensity: 0.38,
+    roughness: 0.22,
+    metalness: 0.88,
+  });
+  const daggerCrimsonEdgeMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.72,
+    roughness: 0.28,
+    metalness: 0.65,
+  });
+  disposables.push(daggerDarkBladeMat, daggerCrimsonEdgeMat);
+
+  const buildFallbackDagger = (targetGroup: THREE.Group, outMeshes: THREE.Object3D[]) => {
+    const grip = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.013, 0.015, 0.16, 8)),
+      leatherMat,
+    );
+    grip.position.y = -0.02;
+    const guard = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.022, 0.018, 0.12)),
+      swordGuardMat,
+    );
+    guard.position.y = 0.068;
+    const blade = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.008, 0.32, 0.044)),
+      daggerDarkBladeMat,
+    );
+    blade.position.y = 0.235;
+    blade.castShadow = true;
+    const edge = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.005, 0.30, 0.012)),
+      daggerCrimsonEdgeMat,
+    );
+    edge.position.set(0, 0.235, 0.022);
+    const tip = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(0.024, 0.11, 4)),
+      daggerCrimsonEdgeMat,
+    );
+    tip.scale.set(0.32, 1, 1);
+    tip.position.y = 0.448;
+    tip.castShadow = true;
+    targetGroup.add(grip, guard, blade, edge, tip);
+    outMeshes.push(grip, guard, blade, edge, tip);
+  };
+  buildFallbackDagger(daggerGroup, baseDaggerMeshes);
+  buildFallbackDagger(leftDaggerGroup, leftBaseDaggerMeshes);
+
+  const upgradeDaggerAuraGroup = new THREE.Group();
+  upgradeDaggerAuraGroup.visible = false;
+  daggerGroup.add(upgradeDaggerAuraGroup);
+
+  const leftUpgradeDaggerAuraGroup = new THREE.Group();
+  leftUpgradeDaggerAuraGroup.visible = false;
+  leftDaggerGroup.add(leftUpgradeDaggerAuraGroup);
+
+  const upgradeDaggerAuraMat = createWhiteWeaponGlowShaderMaterial(false);
+  (upgradeDaggerAuraMat.uniforms.uColor.value as THREE.Vector3).set(1.22, 0.14, 0.20);
+  disposables.push(upgradeDaggerAuraMat);
+  const upDaggerPlaneGeo = trackGeo(new THREE.PlaneGeometry(0.11, 0.46, 1, 6));
+  const upDaggerP1 = new THREE.Mesh(upDaggerPlaneGeo, upgradeDaggerAuraMat);
+  upDaggerP1.position.y = 0.28;
+  const upDaggerP2 = new THREE.Mesh(upDaggerPlaneGeo, upgradeDaggerAuraMat);
+  upDaggerP2.position.y = 0.28;
+  upDaggerP2.rotation.y = Math.PI * 0.5;
+  upgradeDaggerAuraGroup.add(upDaggerP1, upDaggerP2);
+
+  const leftUpDaggerP1 = new THREE.Mesh(upDaggerPlaneGeo, upgradeDaggerAuraMat);
+  leftUpDaggerP1.position.y = 0.28;
+  const leftUpDaggerP2 = new THREE.Mesh(upDaggerPlaneGeo, upgradeDaggerAuraMat);
+  leftUpDaggerP2.position.y = 0.28;
+  leftUpDaggerP2.rotation.y = Math.PI * 0.5;
+  leftUpgradeDaggerAuraGroup.add(leftUpDaggerP1, leftUpDaggerP2);
+
+  const baseDaggerLightningGroup = new THREE.Group();
+  baseDaggerLightningGroup.visible = false;
+  daggerGroup.add(baseDaggerLightningGroup);
+
+  const leftBaseDaggerLightningGroup = new THREE.Group();
+  leftBaseDaggerLightningGroup.visible = false;
+  leftDaggerGroup.add(leftBaseDaggerLightningGroup);
+
+  for (const cfg of [
+    { color: 0xfca5a5, width: 0.011, phase: 0.2, speed: 5.4, radius: 0.036, isWhite: true },
+    { color: 0xdc2626, width: 0.015, phase: 2.3, speed: -6.1, radius: 0.048, isWhite: false },
+    { color: 0x991b1b, width: 0.013, phase: 4.4, speed: 6.8, radius: 0.042, isWhite: false },
+  ]) {
+    const { slot, mat } = buildLightningRibbon(18, cfg.color, cfg.width, cfg.phase, cfg.speed, cfg.radius, cfg.isWhite);
+    disposables.push(slot.geo, mat);
+    baseDaggerLightningSlots.push(slot);
+    baseDaggerLightningGroup.add(slot.mesh);
+
+    const { slot: lSlot, mat: lMat } = buildLightningRibbon(18, cfg.color, cfg.width, cfg.phase + 1.4, cfg.speed, cfg.radius, cfg.isWhite);
+    disposables.push(lSlot.geo, lMat);
+    leftBaseDaggerLightningSlots.push(lSlot);
+    leftBaseDaggerLightningGroup.add(lSlot.mesh);
+  }
+
+  // Wolf Shadow Form fingertip claws (mounted directly on fingers; ZERO weapons held)
+  const wolfClawCoreMat = new THREE.MeshBasicMaterial({
+    color: 0x090407,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const wolfClawAuraMat = new THREE.MeshBasicMaterial({
+    color: 0xdc2626,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  disposables.push(wolfClawCoreMat, wolfClawAuraMat);
+
+  const wolfClawCoreGeo = trackGeo(new THREE.ConeGeometry(0.011, 0.36, 4));
+  wolfClawCoreGeo.translate(0, 0.18, 0);
+  const wolfClawAuraGeo = trackGeo(new THREE.ConeGeometry(0.022, 0.42, 5));
+  wolfClawAuraGeo.translate(0, 0.21, 0);
+
+  const buildWolfFingertipClaws = (sideSign: -1 | 1): THREE.Group => {
+    const clawGroup = new THREE.Group();
+    clawGroup.visible = false;
+    // Extend downward-forward past the fingertips (-Y in finger local space)
+    clawGroup.position.set(sideSign * -0.008, -0.068, 0.014);
+    clawGroup.rotation.set(Math.PI * 0.92, 0, sideSign * -0.14);
+
+    const fingerOffsets = [
+      { x: -0.021, z: 0.016, spread: -0.11, scale: 0.92 },
+      { x: -0.007, z: 0.022, spread: -0.03, scale: 1.04 },
+      { x: 0.007, z: 0.020, spread: 0.04, scale: 1.0 },
+      { x: 0.021, z: 0.012, spread: 0.12, scale: 0.88 },
+    ];
+    for (const f of fingerOffsets) {
+      const talonRoot = new THREE.Group();
+      talonRoot.position.set(f.x, 0, f.z);
+      talonRoot.rotation.set(0.18, 0, f.spread * sideSign);
+      talonRoot.scale.setScalar(f.scale);
+
+      const core = new THREE.Mesh(wolfClawCoreGeo, wolfClawCoreMat);
+      core.scale.set(0.45, 1, 1.35);
+      const aura = new THREE.Mesh(wolfClawAuraGeo, wolfClawAuraMat);
+      aura.scale.set(0.55, 1, 1.45);
+      talonRoot.add(core, aura);
+      clawGroup.add(talonRoot);
+    }
+    return clawGroup;
+  };
+
+  const wolfClawRightGroup = buildWolfFingertipClaws(1);
+  rightArm.fingers.add(wolfClawRightGroup);
+  const wolfClawLeftGroup = buildWolfFingertipClaws(-1);
+  leftArm.fingers.add(wolfClawLeftGroup);
+
+  const wolfShadowAuraGroup = new THREE.Group();
+  wolfShadowAuraGroup.visible = false;
+  chest.add(wolfShadowAuraGroup);
+
+  const wolfSmokeMat = new THREE.MeshBasicMaterial({
+    color: 0x12060a,
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const wolfCrimsonEdgeMat = new THREE.MeshBasicMaterial({
+    color: 0xb91c1c,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  disposables.push(wolfSmokeMat, wolfCrimsonEdgeMat);
+
+  // Subtle dark-crimson wolf shadow crest & flowing shoulder shadow plumes
+  const wolfEarGeo = trackGeo(new THREE.ConeGeometry(0.055, 0.24, 5));
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(wolfEarGeo, wolfSmokeMat);
+    ear.position.set(sx * 0.135, 0.56, -0.05);
+    ear.rotation.set(-0.22, 0, sx * -0.34);
+    const earGlow = new THREE.Mesh(wolfEarGeo, wolfCrimsonEdgeMat);
+    earGlow.position.copy(ear.position);
+    earGlow.rotation.copy(ear.rotation);
+    earGlow.scale.setScalar(1.12);
+
+    const manePlume = new THREE.Mesh(wolfEarGeo, wolfSmokeMat);
+    manePlume.position.set(sx * 0.24, 0.22, -0.14);
+    manePlume.rotation.set(-0.75, 0, sx * -0.58);
+    manePlume.scale.set(1.2, 1.45, 1.2);
+    wolfShadowAuraGroup.add(ear, earGlow, manePlume);
+  }
+  const wolfBackShroud = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(0.42, 1.05, 8, 1, true)),
+    wolfSmokeMat,
+  );
+  wolfBackShroud.position.set(0, -0.08, -0.18);
+  wolfBackShroud.rotation.x = 0.26;
+  wolfShadowAuraGroup.add(wolfBackShroud);
+
+  const wolfShadowElectricGroup = new THREE.Group();
+  wolfShadowElectricGroup.visible = false;
+
+  // =========================================================================
   // FANTASY AURA & TRANSFORMATION LIGHT EFFECTS
   // =========================================================================
   const auraGroup = new THREE.Group();
@@ -1079,6 +1307,25 @@ export function buildCharacterRig(
     disposables.push(outerSlot.geo, outerSlot.mat, coreSlot.geo, coreSlot.mat);
     bodyElectricGroup.add(outerSlot.mesh, coreSlot.mesh);
     bodyElectricSlots.push(outerSlot, coreSlot);
+  }
+
+  auraGroup.add(wolfShadowElectricGroup);
+  const wolfElectricConfigs: ReadonlyArray<
+    readonly [minY: number, maxY: number, radius: number, turns: number, speed: number, phase: number]
+  > = [
+    [0.24, 1.42, 0.56, 1.25, 6.2, 0.4],
+    [0.54, 1.86, 0.68, -1.35, 7.1, 2.5],
+    [0.36, 1.68, 0.60, 1.4, -6.6, 4.6],
+  ];
+  for (let i = 0; i < wolfElectricConfigs.length; i++) {
+    const [minY, maxY, rad, turns, spd, ph] = wolfElectricConfigs[i];
+    const crimsonSlot = buildBodyElectricRibbon(20, 0xdc2626, 0.015, ph, spd, rad, minY, maxY, turns, false);
+    const darkCoreSlot = buildBodyElectricRibbon(20, 0xfca5a5, 0.0065, ph + 0.16, spd * 1.08, rad, minY, maxY, turns, true);
+    crimsonSlot.mat.blending = THREE.AdditiveBlending;
+    darkCoreSlot.mat.blending = THREE.AdditiveBlending;
+    disposables.push(crimsonSlot.geo, crimsonSlot.mat, darkCoreSlot.geo, darkCoreSlot.mat);
+    wolfShadowElectricGroup.add(crimsonSlot.mesh, darkCoreSlot.mesh);
+    wolfShadowElectricSlots.push(crimsonSlot, darkCoreSlot);
   }
 
   // =========================================================================
@@ -1498,6 +1745,12 @@ export function buildCharacterRig(
       leftSeraphOrbMount,
       orbTipAuraGroup,
       leftOrbTipAuraGroup,
+      daggerGroup,
+      leftDaggerGroup,
+      wolfClawRightGroup,
+      wolfClawLeftGroup,
+      wolfShadowAuraGroup,
+      wolfShadowElectricGroup,
       slashTrailMesh,
       leftSlashTrailMesh,
       bashTrailMesh,
@@ -1520,6 +1773,8 @@ export function buildCharacterRig(
       upgradeBowDefaultAura,
       upgradeOrbAuraGroup,
       leftUpgradeOrbAuraGroup,
+      upgradeDaggerAuraGroup,
+      leftUpgradeDaggerAuraGroup,
       handLightningRightGroup,
       handLightningLeftGroup,
       orbHandLightningRightGroup,
@@ -1531,6 +1786,8 @@ export function buildCharacterRig(
       bowUpgradeMist,
       baseOrbLightningGroup,
       leftBaseOrbLightningGroup,
+      baseDaggerLightningGroup,
+      leftBaseDaggerLightningGroup,
       butterflyRoot,
       butterflyMotion,
       butterflyLeftWing,
@@ -1551,6 +1808,8 @@ export function buildCharacterRig(
     leftSeraphicOrbMeshes,
     seraphicProceduralOrbMeshes,
     leftSeraphicProceduralOrbMeshes,
+    baseDaggerMeshes,
+    leftBaseDaggerMeshes,
     lightningRibbons,
     circleLightningRibbons,
     handLightningRightSlots,
@@ -1564,11 +1823,15 @@ export function buildCharacterRig(
     leftBaseOrbLightningSlots,
     seraphOrbLightningSlots,
     leftSeraphOrbLightningSlots,
+    baseDaggerLightningSlots,
+    leftBaseDaggerLightningSlots,
+    wolfShadowElectricSlots,
     bodyElectricSlots,
     bladeAuraMat,
     upgradeSwordAuraMat,
     upgradeBowAuraMat,
     upgradeOrbAuraMat,
+    upgradeDaggerAuraMat,
     gripRingMat,
     baseBowRingMat,
     baseOrbRingMat,

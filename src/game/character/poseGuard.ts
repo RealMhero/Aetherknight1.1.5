@@ -189,10 +189,18 @@ export interface PoseClampTargets {
  * Anatomically clamps every joint and distributes excessive shoulder axial twist smoothly
  * into wrist pronation/supination so LBS meshes never candy-wrap, pinch, or hyperextend.
  */
-export function clampAndDistributePose(p: PoseClampTargets, isDead: boolean): void {
+export function clampAndDistributePose(
+  p: PoseClampTargets,
+  isDead: boolean,
+  allowBowAimSpine = false,
+): void {
   const maxSpineForward = isDead ? 0.64 : 0.42;
   p.spineLeanX = THREE.MathUtils.clamp(sanitizeFinite(p.spineLeanX), -0.28, maxSpineForward);
-  p.spineTwistY = THREE.MathUtils.clamp(sanitizeFinite(p.spineTwistY), -0.52, 0.52);
+  p.spineTwistY = THREE.MathUtils.clamp(
+    sanitizeFinite(p.spineTwistY),
+    -0.52,
+    allowBowAimSpine && !isDead ? 0.79 : 0.52,
+  );
   p.spineSideZ = THREE.MathUtils.clamp(sanitizeFinite(p.spineSideZ), -0.16, 0.16);
   p.pelvisYaw = THREE.MathUtils.clamp(sanitizeFinite(p.pelvisYaw), -0.36, 0.36);
   p.pelvisRoll = THREE.MathUtils.clamp(sanitizeFinite(p.pelvisRoll), -0.14, 0.14);
@@ -253,9 +261,10 @@ export function clampHeadNeckAngles(
   yaw: number,
   roll: number,
   out: HeadNeckClampOut,
+  maxYaw = 0.78,
 ): void {
   out.pitch = THREE.MathUtils.clamp(sanitizeFinite(pitch), -0.54, 0.58);
-  out.yaw = THREE.MathUtils.clamp(sanitizeFinite(yaw), -0.78, 0.78);
+  out.yaw = THREE.MathUtils.clamp(sanitizeFinite(yaw), -maxYaw, maxYaw);
   out.roll = THREE.MathUtils.clamp(sanitizeFinite(roll), -0.22, 0.22);
 }
 

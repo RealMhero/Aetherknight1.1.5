@@ -27,7 +27,15 @@ import {
 import { type EquippedGearMap } from '../game/progression';
 import { createProceduralTextures, type ProceduralTexturePack } from '../game/textures';
 import { isSuperGmEmail, validateCharacterName } from '../shared/moderation';
-import { ELF_CLASS_LOGO_URL, KNIGHT_CLASS_LOGO_URL, MAGE_CARD_URL, MAGE_CLASS_LOGO_URL, resolveAssetUrl } from '../config/assetManifest';
+import {
+  ASSASSIN_CARD_URL,
+  ASSASSIN_CLASS_LOGO_URL,
+  ELF_CLASS_LOGO_URL,
+  KNIGHT_CLASS_LOGO_URL,
+  MAGE_CARD_URL,
+  MAGE_CLASS_LOGO_URL,
+  resolveAssetUrl,
+} from '../config/assetManifest';
 
 const CHAR_SELECT_BG_URL =
   'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgFxjwTGIcDg2jbh5-fSO7su-HaImIP_aOTv1ehqpOkf97iRVe7DNy3IHGKhNGV8qLofD88EhXf4ijD3jvfCY2wLGvHAM8MqaNJiWjgI9cmQdO4TVi8YHubljDHZi590C_IillCBc17SkgwDKFLf6MkULEKqtr7rp5dNBD0K3z89Us7Heiq8-l-lszeYYeY/s2688/4464.jpg';
@@ -57,6 +65,7 @@ const PREVIEW_GEAR_LV50: EquippedGearMap = {
   sword: 'lv50',
   bow: 'lv50',
   orb: 'lv50',
+  dagger: 'lv50',
 };
 
 const _scratchCamGoal = new THREE.Vector3();
@@ -164,7 +173,13 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
     const ch = slotCharsRef.current[slotId];
     if (save && ch) {
       const cls: CharacterClass =
-        save.characterClass === 'mage' ? 'mage' : save.characterClass === 'elf' ? 'elf' : 'knight';
+        save.characterClass === 'assassin'
+          ? 'assassin'
+          : save.characterClass === 'mage'
+            ? 'mage'
+            : save.characterClass === 'elf'
+              ? 'elf'
+              : 'knight';
       ch.triggerHeroicShowcasePose(cls);
     }
   };
@@ -302,13 +317,27 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
           char.group.position.set(px, py + 0.02, pz);
           char.group.rotation.y = slotId === 'slot_1' ? 0.24 : slotId === 'slot_4' ? -0.24 : 0.04;
           const charClass: CharacterClass =
-            save.characterClass === 'mage' ? 'mage' : save.characterClass === 'elf' ? 'elf' : 'knight';
+            save.characterClass === 'assassin'
+              ? 'assassin'
+              : save.characterClass === 'mage'
+                ? 'mage'
+                : save.characterClass === 'elf'
+                  ? 'elf'
+                  : 'knight';
           char.setCharacterClass(charClass);
           char.applyEquippedGear(
             save.equippedGear ?? PREVIEW_GEAR_LV50,
             typeof save.armorEquipped === 'boolean' ? save.armorEquipped : true,
           );
-          char.setWeaponMode(charClass === 'mage' ? 'orb' : charClass === 'elf' ? 'bow' : 'sword');
+          char.setWeaponMode(
+            charClass === 'assassin'
+              ? 'dagger'
+              : charClass === 'mage'
+                ? 'orb'
+                : charClass === 'elf'
+                  ? 'bow'
+                  : 'sword',
+          );
           char.setSelfIdentity(save.displayName, save.level, isGm);
           char.group.visible = curMode === 'slots';
         } else if (char) {
@@ -328,18 +357,22 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
         const cls = stageStateRef.current.createClass;
         previewChar.setCharacterClass(cls);
         previewChar.applyEquippedGear(PREVIEW_GEAR_LV50, true);
-        previewChar.setWeaponMode(cls === 'mage' ? 'orb' : cls === 'elf' ? 'bow' : 'sword');
+        previewChar.setWeaponMode(
+          cls === 'assassin' ? 'dagger' : cls === 'mage' ? 'orb' : cls === 'elf' ? 'bow' : 'sword',
+        );
         previewChar.setSelfIdentity(
-          cls === 'mage'
-            ? 'Arcane Mage · Lv.50 Preview'
-            : cls === 'elf'
-              ? 'Elf · Lv.50 Preview'
-              : 'Royal Knight · Lv.50 Preview',
+          cls === 'assassin'
+            ? 'Shadow Assassin · Lv.50 Preview'
+            : cls === 'mage'
+              ? 'Arcane Mage · Lv.50 Preview'
+              : cls === 'elf'
+                ? 'Elf · Lv.50 Preview'
+                : 'Royal Knight · Lv.50 Preview',
           50,
           false,
         );
         createRingMat.color.setHex(
-          cls === 'mage' ? 0xa855f7 : cls === 'elf' ? 0x38bdf8 : 0xfbbf24,
+          cls === 'assassin' ? 0xdc2626 : cls === 'mage' ? 0xa855f7 : cls === 'elf' ? 0x38bdf8 : 0xfbbf24,
         );
       }
     };
@@ -810,6 +843,30 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
 
             <button
               type="button"
+              onClick={() => handleSwitchCreateClass('assassin')}
+              className={`knight-btn knight-ornate-btn flex w-full items-center justify-start gap-2.5 rounded-xl p-2.5 text-left transition-all ${
+                createClass === 'assassin'
+                  ? 'knight-ornate-btn-active ring-2 ring-rose-400/85'
+                  : 'opacity-80 hover:opacity-100'
+              }`}
+            >
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-rose-400/65 bg-stone-950/85 p-0.5">
+                <img
+                  src={ASSASSIN_CLASS_LOGO_URL}
+                  alt="Shadow Assassin"
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <div className="min-w-0">
+                <div className="font-display text-xs font-black text-rose-300">Shadow Assassin</div>
+                <div className="text-[10.5px] text-rose-100/85">แอสซาซินกริชคู่ · ว่องไว คริโหด แปลงร่างหมาป่าทมิฬ</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setClassDetailOpen((prev) => !prev)}
               className="knight-ornate-btn inline-flex w-full items-center justify-center gap-1.5 whitespace-normal rounded-lg px-4 py-2 text-center text-[11px] font-bold leading-snug text-sky-100"
             >
@@ -860,46 +917,56 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
               <div className="flex items-center gap-2 border-b border-amber-400/25 bg-stone-950/95 px-3 py-2">
                 <img
                   src={
-                    createClass === 'mage'
-                      ? MAGE_CLASS_LOGO_URL
-                      : createClass === 'elf'
-                        ? ELF_CLASS_LOGO_URL
-                        : KNIGHT_CLASS_LOGO_URL
+                    createClass === 'assassin'
+                      ? ASSASSIN_CLASS_LOGO_URL
+                      : createClass === 'mage'
+                        ? MAGE_CLASS_LOGO_URL
+                        : createClass === 'elf'
+                          ? ELF_CLASS_LOGO_URL
+                          : KNIGHT_CLASS_LOGO_URL
                   }
                   alt={
-                    createClass === 'mage'
-                      ? 'Mage Crest'
-                      : createClass === 'elf'
-                        ? 'Elf Crest'
-                        : 'Knight Crest'
+                    createClass === 'assassin'
+                      ? 'Assassin Crest'
+                      : createClass === 'mage'
+                        ? 'Mage Crest'
+                        : createClass === 'elf'
+                          ? 'Elf Crest'
+                          : 'Knight Crest'
                   }
                   referrerPolicy="no-referrer"
                   draggable={false}
                   className="h-8 w-8 shrink-0 object-contain"
                 />
                 <span className="font-display text-xs font-black text-amber-200">
-                  {createClass === 'mage'
-                    ? 'Arcane Mage · จอมเวทอสุนีบาต'
-                    : createClass === 'elf'
-                      ? 'Elf Archer · นักธนูเอลฟ์'
-                      : 'Royal Knight · อัศวินหลวง'}
+                  {createClass === 'assassin'
+                    ? 'Shadow Assassin · แอสซาซินกริชคู่'
+                    : createClass === 'mage'
+                      ? 'Arcane Mage · จอมเวทอสุนีบาต'
+                      : createClass === 'elf'
+                        ? 'Elf Archer · นักธนูเอลฟ์'
+                        : 'Royal Knight · อัศวินหลวง'}
                 </span>
               </div>
               {!cardImgFailed ? (
                 <img
                   src={
-                    createClass === 'mage'
-                      ? MAGE_CARD_URL
-                      : createClass === 'elf'
-                        ? ELF_CARD_URL
-                        : KNIGHT_CARD_URL
+                    createClass === 'assassin'
+                      ? ASSASSIN_CARD_URL
+                      : createClass === 'mage'
+                        ? MAGE_CARD_URL
+                        : createClass === 'elf'
+                          ? ELF_CARD_URL
+                          : KNIGHT_CARD_URL
                   }
                   alt={
-                    createClass === 'mage'
-                      ? 'รายละเอียดอาชีพ Arcane Mage'
-                      : createClass === 'elf'
-                        ? 'รายละเอียดอาชีพ Elf'
-                        : 'รายละเอียดอาชีพ Royal Knight'
+                    createClass === 'assassin'
+                      ? 'รายละเอียดอาชีพ Shadow Assassin'
+                      : createClass === 'mage'
+                        ? 'รายละเอียดอาชีพ Arcane Mage'
+                        : createClass === 'elf'
+                          ? 'รายละเอียดอาชีพ Elf'
+                          : 'รายละเอียดอาชีพ Royal Knight'
                   }
                   referrerPolicy="no-referrer"
                   onError={() => setCardImgFailed(true)}
@@ -908,28 +975,34 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
               ) : (
                 <div className="space-y-2 p-4 text-xs">
                   <div className="font-display text-base font-black text-amber-200">
-                    {createClass === 'mage'
-                      ? 'Arcane Mage (จอมเวทอสุนีบาต)'
-                      : createClass === 'elf'
-                        ? 'Elf (นักธนูเอลฟ์)'
-                        : 'Royal Knight (อัศวินหลวง)'}
+                    {createClass === 'assassin'
+                      ? 'Shadow Assassin (แอสซาซินกริชคู่)'
+                      : createClass === 'mage'
+                        ? 'Arcane Mage (จอมเวทอสุนีบาต)'
+                        : createClass === 'elf'
+                          ? 'Elf (นักธนูเอลฟ์)'
+                          : 'Royal Knight (อัศวินหลวง)'}
                   </div>
                   <p className="text-amber-100/80">
-                    {createClass === 'mage'
-                      ? 'จอมเวทตัวบางเลือดน้อย แต่ปลดปล่อยมหาเวทสายฟ้าม่วงที่รุนแรงที่สุดในเกมทั้งระยะไกลและวงกว้าง'
-                      : createClass === 'elf'
-                        ? 'นักธนูสมดุลคล่องตัว เลือดและพลังโจมตีปานกลาง พร้อมอัตราคริติคอลเฉียบคม (ถึกน้อยกว่าอัศวิน)'
-                        : 'อัศวินสายแทงค์เลือดเยอะและเกราะหนาที่สุด ยืนปะทะระยะประชิดได้อย่างมั่นคงพร้อมคอมโบดาบคู่ 9 ท่า'}
+                    {createClass === 'assassin'
+                      ? 'นักฆ่ากริชคู่จอมว่องไว เชี่ยวชาญการพุ่งประชิดสังหารและคริติคอลรุนแรง พร้อมพลังแปลงร่างเงาหมาป่าทมิฬโจมตีด้วยกรงเล็บ'
+                      : createClass === 'mage'
+                        ? 'จอมเวทตัวบางเลือดน้อย แต่ปลดปล่อยมหาเวทสายฟ้าม่วงที่รุนแรงที่สุดในเกมทั้งระยะไกลและวงกว้าง'
+                        : createClass === 'elf'
+                          ? 'นักธนูสมดุลคล่องตัว เลือดและพลังโจมตีปานกลาง พร้อมอัตราคริติคอลเฉียบคม (ถึกน้อยกว่าอัศวิน)'
+                          : 'อัศวินสายแทงค์เลือดเยอะและเกราะหนาที่สุด ยืนปะทะระยะประชิดได้อย่างมั่นคงพร้อมคอมโบดาบคู่ 9 ท่า'}
                   </p>
                 </div>
               )}
               <div className="flex items-center justify-between border-t border-amber-400/25 bg-stone-950/95 px-3 py-2 text-[11px]">
                 <span className="font-bold text-amber-200">
-                  {createClass === 'mage'
-                    ? 'อาวุธประจำอาชีพ: คฑาเวท (Mystic Staff)'
-                    : createClass === 'elf'
-                      ? 'อาวุธประจำอาชีพ: ธนู (Bow)'
-                      : 'อาวุธประจำอาชีพ: ดาบคู่ (Dual Swords)'}
+                  {createClass === 'assassin'
+                    ? 'อาวุธประจำอาชีพ: กริชคู่ (Dual Daggers)'
+                    : createClass === 'mage'
+                      ? 'อาวุธประจำอาชีพ: คฑาเวท (Mystic Staff)'
+                      : createClass === 'elf'
+                        ? 'อาวุธประจำอาชีพ: ธนู (Bow)'
+                        : 'อาวุธประจำอาชีพ: ดาบคู่ (Dual Swords)'}
                 </span>
                 <button
                   type="button"
@@ -979,11 +1052,13 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
               }
 
               const clsLabel =
-                save.characterClass === 'mage'
-                  ? 'Arcane Mage'
-                  : save.characterClass === 'elf'
-                    ? 'Elf'
-                    : 'Royal Knight';
+                save.characterClass === 'assassin'
+                  ? 'Assassin'
+                  : save.characterClass === 'mage'
+                    ? 'Arcane Mage'
+                    : save.characterClass === 'elf'
+                      ? 'Elf'
+                      : 'Royal Knight';
 
               return (
                 <button
@@ -999,11 +1074,13 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
                   <div className="absolute inset-0 pointer-events-none overflow-hidden z-0 opacity-25">
                     <img
                       src={
-                        save.characterClass === 'mage'
-                          ? MAGE_CARD_URL
-                          : save.characterClass === 'elf'
-                            ? ELF_CARD_URL
-                            : KNIGHT_CARD_URL
+                        save.characterClass === 'assassin'
+                          ? ASSASSIN_CARD_URL
+                          : save.characterClass === 'mage'
+                            ? MAGE_CARD_URL
+                            : save.characterClass === 'elf'
+                              ? ELF_CARD_URL
+                              : KNIGHT_CARD_URL
                       }
                       alt=""
                       referrerPolicy="no-referrer"
@@ -1016,11 +1093,13 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
                   <div className="relative z-10 mt-1 flex w-full items-center justify-center gap-1.5">
                     <img
                       src={
-                        save.characterClass === 'mage'
-                          ? MAGE_CLASS_LOGO_URL
-                          : save.characterClass === 'elf'
-                            ? ELF_CLASS_LOGO_URL
-                            : KNIGHT_CLASS_LOGO_URL
+                        save.characterClass === 'assassin'
+                          ? ASSASSIN_CLASS_LOGO_URL
+                          : save.characterClass === 'mage'
+                            ? MAGE_CLASS_LOGO_URL
+                            : save.characterClass === 'elf'
+                              ? ELF_CLASS_LOGO_URL
+                              : KNIGHT_CLASS_LOGO_URL
                       }
                       alt={clsLabel}
                       referrerPolicy="no-referrer"
@@ -1037,11 +1116,13 @@ export const CharacterSelectScreen: React.FC<CharacterSelectScreenProps> = ({
                   <div className="relative z-10 flex w-full items-center justify-center gap-3 text-[10px] text-amber-200/85">
                     <span
                       className={
-                        save.characterClass === 'mage'
-                          ? 'text-purple-300 font-bold'
-                          : save.characterClass === 'elf'
-                            ? 'text-sky-300 font-bold'
-                            : 'text-amber-300 font-bold'
+                        save.characterClass === 'assassin'
+                          ? 'text-rose-300 font-bold'
+                          : save.characterClass === 'mage'
+                            ? 'text-purple-300 font-bold'
+                            : save.characterClass === 'elf'
+                              ? 'text-sky-300 font-bold'
+                              : 'text-amber-300 font-bold'
                       }
                     >
                       {clsLabel}

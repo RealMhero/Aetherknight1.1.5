@@ -1,4 +1,5 @@
 import type { WeaponMode } from './character/types';
+import { getGuildLevelBonuses } from '../shared/guildConfig';
 
 export type ArmorSetTier = 'lv1' | 'lv10' | 'lv20' | 'lv30' | 'lv40' | 'lv50';
 export type GearSlotTier = ArmorSetTier | 'none';
@@ -11,7 +12,8 @@ export type GearPieceSlot =
   | 'neck'
   | 'sword'
   | 'bow'
-  | 'orb';
+  | 'orb'
+  | 'dagger';
 export type EquippedGearMap = Record<GearPieceSlot, GearSlotTier>;
 export type GearPieceCounts = Record<ArmorSetTier, Record<GearPieceSlot, number>>;
 export type GearUpgradeLevels = Record<ArmorSetTier, Record<GearPieceSlot, number>>;
@@ -119,6 +121,7 @@ export const GEAR_PIECE_ORDER: readonly GearPieceSlot[] = [
   'sword',
   'bow',
   'orb',
+  'dagger',
 ];
 
 export const ARMOR_BODY_SLOTS: readonly GearPieceSlot[] = [
@@ -137,11 +140,12 @@ export const ARMOR_SET_ORDER: readonly ArmorSetTier[] = [
   'lv50',
 ];
 
-export type StarterCharacterClass = 'knight' | 'elf' | 'mage';
+export type StarterCharacterClass = 'knight' | 'elf' | 'mage' | 'assassin';
 
-export function getClassPrimaryWeaponSlot(characterClass: StarterCharacterClass = 'knight'): 'sword' | 'bow' | 'orb' {
+export function getClassPrimaryWeaponSlot(characterClass: StarterCharacterClass = 'knight'): 'sword' | 'bow' | 'orb' | 'dagger' {
   if (characterClass === 'elf') return 'bow';
   if (characterClass === 'mage') return 'orb';
+  if (characterClass === 'assassin') return 'dagger';
   return 'sword';
 }
 
@@ -163,6 +167,7 @@ export function createStarterEquippedGear(
     sword: weaponSlot === 'sword' ? 'lv1' : 'none',
     bow: weaponSlot === 'bow' ? 'lv1' : 'none',
     orb: weaponSlot === 'orb' ? 'lv1' : 'none',
+    dagger: weaponSlot === 'dagger' ? 'lv1' : 'none',
   };
 }
 
@@ -347,15 +352,16 @@ export const PIECE_STAT_SHARE: Record<GearPieceSlot, { hp: number; atk: number; 
   sword: { hp: 0.0, atk: 0.40, def: 0.0, crit: 0.0 },
   bow: { hp: 0.0, atk: 0.40, def: 0.0, crit: 0.0 },
   orb: { hp: 0.0, atk: 0.40, def: 0.0, crit: 0.0 },
+  dagger: { hp: 0.0, atk: 0.40, def: 0.0, crit: 0.0 },
 };
 
 const TIER_UPGRADE_SCALE: Record<ArmorSetTier, number> = {
-  lv1: 1.0,
-  lv10: 1.35,
-  lv20: 1.75,
-  lv30: 2.25,
-  lv40: 2.85,
-  lv50: 3.55,
+  lv1: 0.72,
+  lv10: 1.18,
+  lv20: 1.72,
+  lv30: 2.38,
+  lv40: 3.15,
+  lv50: 4.10,
 };
 
 export const UPGRADE_SUCCESS_RATES: readonly number[] = [
@@ -428,7 +434,7 @@ export function getPieceUpgradeStatBonus(
   const milestone = lv >= 13 ? 1.42 : lv >= 8 ? 1.24 : lv >= 6 ? 1.12 : 1.0;
   const eff = (lv + Math.max(0, lv - 5) * 0.55 + Math.max(0, lv - 10) * 0.95) * tierScale * milestone;
 
-  if (piece === 'sword' || piece === 'bow' || piece === 'orb') {
+  if (piece === 'sword' || piece === 'bow' || piece === 'orb' || piece === 'dagger') {
     return {
       atk: Math.round(eff * 2.9),
       def: 0,
@@ -493,7 +499,7 @@ export function getGearPieceStatBreakdown(
   const baseDef = Number((def.defBonus * share.def).toFixed(1));
   const baseAtkPct = Number(((def.atkMultiplier - 1) * share.atk * 100).toFixed(1));
   const baseCritPct = Number((def.critChanceBonus * share.crit * 100).toFixed(1));
-  const stanceAtkPct = piece === 'sword' ? 9 : piece === 'orb' ? 8 : piece === 'bow' ? 5 : 0;
+  const stanceAtkPct = piece === 'sword' ? 9 : piece === 'dagger' ? 10 : piece === 'orb' ? 8 : piece === 'bow' ? 5 : 0;
   const upgradeCritPct = Number((upg.crit * 100).toFixed(1));
 
   return {
@@ -551,7 +557,7 @@ export function getActiveWeaponUpgradeTier(
   gearItems?: readonly GearPieceInstance[] | null,
   equippedGearIds?: EquippedGearIdsMap | null,
 ): UpgradeVisualTier {
-  const slot: GearPieceSlot = weaponMode === 'bow' ? 'bow' : weaponMode === 'orb' ? 'orb' : 'sword';
+  const slot: GearPieceSlot = weaponMode === 'bow' ? 'bow' : weaponMode === 'orb' ? 'orb' : weaponMode === 'dagger' ? 'dagger' : 'sword';
   const tier = equippedGear[slot];
   if (tier === 'none') return 0;
   const eqInst = getEquippedGearInstance(slot, equippedGear, gearItems, equippedGearIds);
@@ -594,14 +600,15 @@ export function createEmptyPieceRecord<T extends number>(
     sword: fillValue,
     bow: fillValue,
     orb: fillValue,
+    dagger: fillValue,
   });
   return {
     lv1: makeRow(),
-    lv10: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0 },
-    lv20: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0 },
-    lv30: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0 },
-    lv40: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0 },
-    lv50: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0 },
+    lv10: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0, dagger: 0 },
+    lv20: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0, dagger: 0 },
+    lv30: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0, dagger: 0 },
+    lv40: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0, dagger: 0 },
+    lv50: { helm: 0, armor: 0, arms: 0, boots: 0, ring: 0, neck: 0, sword: 0, bow: 0, orb: 0, dagger: 0 },
   };
 }
 
@@ -616,6 +623,7 @@ export function createInitialPieceCounts(
     counts.lv1.sword = primaryWeapon === 'sword' ? cnt : 0;
     counts.lv1.bow = primaryWeapon === 'bow' ? cnt : 0;
     counts.lv1.orb = primaryWeapon === 'orb' ? cnt : 0;
+    counts.lv1.dagger = primaryWeapon === 'dagger' ? cnt : 0;
   }
   return counts;
 }
@@ -631,6 +639,7 @@ export function createInitialUpgradeLevels(): GearUpgradeLevels {
     sword: 0,
     bow: 0,
     orb: 0,
+    dagger: 0,
   });
   return {
     lv1: zero(),
@@ -651,6 +660,7 @@ export function getDominantArmorTier(gear: EquippedGearMap): ArmorSetTier {
     'sword',
     'bow',
     'orb',
+    'dagger',
     'ring',
     'neck',
   ];
@@ -931,7 +941,7 @@ export function rollSpecialOptionsForGearDrop(
       : 1;
 
   const pool =
-    piece === 'sword' || piece === 'bow' || piece === 'orb'
+    piece === 'sword' || piece === 'bow' || piece === 'orb' || piece === 'dagger'
       ? [...WEAPON_OPTION_POOL]
       : piece === 'ring' || piece === 'neck'
         ? [...ACCESSORY_OPTION_POOL]
@@ -1345,6 +1355,7 @@ export function reconcileGearInventory(params: {
     sword: 0,
     bow: 0,
     orb: 0,
+    dagger: 0,
   };
   const nextUpgradeLevels: GearUpgradeLevels = createInitialUpgradeLevels();
   const nextSpecialOptions: GearSpecialOptionsMap = {};
@@ -1554,6 +1565,7 @@ export function computePlayerStats(
   gearSpecialOptions?: GearSpecialOptionsMap,
   gearItems?: readonly GearPieceInstance[] | null,
   equippedGearIds?: EquippedGearIdsMap | null,
+  guildLevel = 0,
 ): PlayerCombatStats {
   const lv = Math.max(1, Math.min(MAX_PLAYER_LEVEL, Math.floor(level)));
   const gearMap: EquippedGearMap = equippedGear ?? {
@@ -1566,6 +1578,7 @@ export function computePlayerStats(
     sword: weaponMode === 'sword' ? equippedSet : 'none',
     bow: weaponMode === 'bow' ? equippedSet : 'none',
     orb: weaponMode === 'orb' ? equippedSet : 'none',
+    dagger: weaponMode === 'dagger' ? equippedSet : 'none',
   };
 
   let setHpBonus = 0;
@@ -1602,6 +1615,7 @@ export function computePlayerStats(
     if (piece === 'sword' && weaponMode !== 'sword') continue;
     if (piece === 'bow' && weaponMode !== 'bow') continue;
     if (piece === 'orb' && weaponMode !== 'orb') continue;
+    if (piece === 'dagger' && weaponMode !== 'dagger') continue;
 
     const eqInst = getEquippedGearInstance(piece, gearMap, gearItems, equippedGearIds);
     const def = ARMOR_SET_DEFS[slotTier];
@@ -1670,11 +1684,12 @@ export function computePlayerStats(
     }
   }
 
+  const guildBonus = getGuildLevelBonuses(guildLevel);
   const safeAlloc = sanitizeAllocatedStats(allocatedStats, lv);
-  const effStr = safeAlloc.str + optStr;
-  const effAgi = safeAlloc.agi + optAgi;
-  const effInt = safeAlloc.int + optInt;
-  const effVit = safeAlloc.vit + optVit;
+  const effStr = safeAlloc.str + optStr + guildBonus.bonusAllStats;
+  const effAgi = safeAlloc.agi + optAgi + guildBonus.bonusAllStats;
+  const effInt = safeAlloc.int + optInt + guildBonus.bonusAllStats;
+  const effVit = safeAlloc.vit + optVit + guildBonus.bonusAllStats;
 
   // Balanced class-aware stat scaling
   const statAtkBonus =
@@ -1682,46 +1697,60 @@ export function computePlayerStats(
       ? effStr * 2.75 + effAgi * 1.05 + effInt * 0.65
       : weaponMode === 'bow'
         ? effAgi * 2.6 + effStr * 1.15 + effInt * 0.85
-        : effInt * 3.05 + effAgi * 0.75 + effStr * 0.65;
+        : weaponMode === 'dagger'
+          ? effAgi * 2.45 + effStr * 1.65 + effInt * 0.55
+          : effInt * 3.05 + effAgi * 0.75 + effStr * 0.65;
 
   const statDefBonus =
     weaponMode === 'sword'
       ? effVit * 1.65 + effStr * 0.55 + effAgi * 0.35
       : weaponMode === 'bow'
         ? effVit * 1.3 + effAgi * 0.45 + effStr * 0.35
-        : effVit * 1.15 + effInt * 0.32 + effAgi * 0.25;
+        : weaponMode === 'dagger'
+          ? effVit * 1.25 + effAgi * 0.55 + effStr * 0.38
+          : effVit * 1.15 + effInt * 0.32 + effAgi * 0.25;
 
   const statHpBonus =
     weaponMode === 'sword'
       ? effVit * 28 + effStr * 6
       : weaponMode === 'bow'
         ? effVit * 22 + effStr * 5
-        : effVit * 20 + effInt * 4;
+        : weaponMode === 'dagger'
+          ? effVit * 21 + effStr * 5 + effAgi * 2
+          : effVit * 20 + effInt * 4;
 
   const statCritBonus =
     weaponMode === 'bow'
       ? effAgi * 0.0028 + effInt * 0.0008
-      : weaponMode === 'orb'
-        ? effAgi * 0.0022 + effInt * 0.0014
-        : effAgi * 0.0024 + effStr * 0.0007;
+      : weaponMode === 'dagger'
+        ? effAgi * 0.0032 + effStr * 0.001
+        : weaponMode === 'orb'
+          ? effAgi * 0.0022 + effInt * 0.0014
+          : effAgi * 0.0024 + effStr * 0.0007;
 
   const statCritDmgBonus = effAgi * 0.0028 + effStr * 0.0012;
 
   const statSkillDmgBonus =
     weaponMode === 'orb'
       ? effInt * 0.0038
-      : weaponMode === 'bow'
-        ? effInt * 0.0026 + effAgi * 0.0012
-        : effInt * 0.0024 + effStr * 0.0012;
+      : weaponMode === 'dagger'
+        ? effAgi * 0.0024 + effStr * 0.0018
+        : weaponMode === 'bow'
+          ? effInt * 0.0026 + effAgi * 0.0012
+          : effInt * 0.0024 + effStr * 0.0012;
 
-  const hpRoleMult = weaponMode === 'sword' ? 1.32 : weaponMode === 'bow' ? 0.98 : 0.78;
-  const defRoleMult = weaponMode === 'sword' ? 1.4 : weaponMode === 'bow' ? 0.9 : 0.74;
-  const atkRoleMult = weaponMode === 'sword' ? 0.94 : weaponMode === 'bow' ? 1.06 : 1.3;
-  const critRoleBonus = weaponMode === 'bow' ? 0.05 : weaponMode === 'orb' ? 0.025 : 0;
+  const hpRoleMult =
+    weaponMode === 'sword' ? 1.32 : weaponMode === 'bow' ? 0.98 : weaponMode === 'dagger' ? 0.94 : 0.78;
+  const defRoleMult =
+    weaponMode === 'sword' ? 1.4 : weaponMode === 'bow' ? 0.9 : weaponMode === 'dagger' ? 0.88 : 0.74;
+  const atkRoleMult =
+    weaponMode === 'sword' ? 0.98 : weaponMode === 'bow' ? 1.08 : weaponMode === 'dagger' ? 1.15 : 1.22;
+  const critRoleBonus =
+    weaponMode === 'bow' ? 0.05 : weaponMode === 'dagger' ? 0.08 : weaponMode === 'orb' ? 0.025 : 0;
 
   // Bare-hand penalty when player unequips their active weapon (still playable, clearly reflects unequipped state)
   const activeWeaponSlot: GearPieceSlot =
-    weaponMode === 'bow' ? 'bow' : weaponMode === 'orb' ? 'orb' : 'sword';
+    weaponMode === 'bow' ? 'bow' : weaponMode === 'orb' ? 'orb' : weaponMode === 'dagger' ? 'dagger' : 'sword';
   const hasWeaponEquipped = gearMap[activeWeaponSlot] !== 'none';
   const bareHandMult = hasWeaponEquipped ? 1.0 : 0.78;
 
@@ -1734,7 +1763,8 @@ export function computePlayerStats(
       optHpFlat +
       statHpBonus +
       (isTransformed ? 160 + lv * 12 : 0)) *
-      hpRoleMult,
+      hpRoleMult *
+      (1 + guildBonus.hpPct),
   );
 
   const rawBaseAtk = Math.round(
@@ -1743,12 +1773,13 @@ export function computePlayerStats(
       Math.pow(Math.max(0, lv - 1), 1.28) * 2.1 +
       upgradeAtkBonus +
       optAtkFlat +
-      statAtkBonus) *
+      statAtkBonus +
+      guildBonus.atkFlat) *
       bareHandMult,
   );
 
   const atkMult =
-    (1 + setAtkMultBonus + Math.min(0.65, optAtkPct)) *
+    (1 + setAtkMultBonus + Math.min(0.65, optAtkPct) + guildBonus.atkPct) *
     (isTransformed ? 1.52 : 1.0) *
     atkRoleMult;
 
@@ -1760,13 +1791,14 @@ export function computePlayerStats(
       upgradeDefBonus +
       optDefFlat +
       statDefBonus +
+      guildBonus.defFlat +
       (isTransformed ? 28 + lv * 1.0 : 0)) *
-      (1 + Math.min(0.65, optDefPct)) *
+      (1 + Math.min(0.65, optDefPct) + guildBonus.defPct) *
       defRoleMult,
   );
 
   const critChance = Math.min(
-    0.72,
+    0.75,
     0.09 +
       (lv - 1) * 0.0065 +
       setCritBonus +
@@ -1774,6 +1806,7 @@ export function computePlayerStats(
       optCritRate +
       statCritBonus +
       critRoleBonus +
+      guildBonus.critRateBonus +
       (isTransformed ? 0.14 : 0),
   );
 
@@ -2534,9 +2567,10 @@ export function compareGearPieceToEquipped(params: {
 
   if (characterClass) {
     if (
-      (characterClass === 'knight' && (piece === 'bow' || piece === 'orb')) ||
-      (characterClass === 'elf' && (piece === 'sword' || piece === 'orb')) ||
-      (characterClass === 'mage' && (piece === 'sword' || piece === 'bow'))
+      (characterClass === 'knight' && (piece === 'bow' || piece === 'orb' || piece === 'dagger')) ||
+      (characterClass === 'elf' && (piece === 'sword' || piece === 'orb' || piece === 'dagger')) ||
+      (characterClass === 'mage' && (piece === 'sword' || piece === 'bow' || piece === 'dagger')) ||
+      (characterClass === 'assassin' && (piece === 'sword' || piece === 'bow' || piece === 'orb'))
     ) {
       return {
         status: 'wrong_class',

@@ -94,7 +94,7 @@ const STONE_META: ReadonlyArray<{
 ];
 
 function getVisualMilestoneHint(piece: GearPieceSlot, nextLevel: number): string | null {
-  if (piece === 'sword' || piece === 'bow' || piece === 'orb') {
+  if (piece === 'sword' || piece === 'bow' || piece === 'orb' || piece === 'dagger') {
     if (nextLevel >= 15) return '+15 เอฟเฟคสายฟ้าไหลเวียนรอบอาวุธระดับสูงสุด';
     if (nextLevel >= 13) return '+13 เอฟเฟคสายฟ้าธรรมชาติหมุนรอบมือ';
     if (nextLevel >= 8) return '+8 เอฟเฟคแสงสีขาวเข้มข้นรอบอาวุธ';
